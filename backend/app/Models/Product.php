@@ -65,6 +65,11 @@ class Product extends Model
         return $this->hasMany(InvoiceItem::class);
     }
 
+    public function outletShortcuts(): HasMany
+    {
+        return $this->hasMany(OutletProductShortcut::class);
+    }
+
     public function recipe(): HasOne
     {
         return $this->hasOne(Recipe::class);

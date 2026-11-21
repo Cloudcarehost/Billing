@@ -135,6 +135,74 @@ button, input, select, textarea { font: inherit; } button { cursor: pointer; } a
 .customer-menu-card p { margin: 4px 0 0; color: var(--color-muted); font-size: 12px; line-height: 1.4; }
 .customer-menu-card b { flex: 0 0 auto; color: var(--color-primary); font-size: 15px; white-space: nowrap; }
 .customer-menu-empty { color: var(--color-muted); font-size: 13px; }
+
+/* Outlet-specific billing number shortcuts. */
+.shortcut-settings { display: grid; gap: 16px; margin-bottom: 18px; }
+.shortcut-settings .role-form-heading h2 { display: flex; align-items: center; gap: 8px; }
+.shortcut-settings-toolbar { display: flex; align-items: end; justify-content: space-between; gap: 16px; }
+.shortcut-settings-toolbar .field { width: min(320px, 100%); }
+.shortcut-settings-toolbar > p { margin: 0; text-align: right; }
+.shortcut-settings-toolbar > p strong, .shortcut-settings-toolbar > p span { display: block; }
+.shortcut-settings-toolbar > p strong { color: var(--color-ink); font-size: 12px; }
+.shortcut-settings-toolbar > p span { margin-top: 3px; color: var(--color-muted); font-size: 10px; }
+.shortcut-settings-loading { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 180px; color: var(--color-muted); font-size: 12px; }
+.shortcut-key-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px; }
+.shortcut-key-card { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 9px; min-height: 62px; padding: 9px; border: 1px solid var(--color-line); border-radius: 10px; color: var(--color-text); background: white; text-align: left; transition: border-color .15s ease, background .15s ease, box-shadow .15s ease; }
+.shortcut-key-card:hover { border-color: #99d2b4; background: #f8fcfa; }
+.shortcut-key-card:focus-visible { outline: 3px solid rgba(17,117,72,.18); outline-offset: 2px; }
+.shortcut-key-card.selected { border-color: var(--color-primary); background: var(--color-primary-soft); box-shadow: 0 0 0 1px var(--color-primary); }
+.shortcut-key-card kbd, .shortcut-product-picker kbd { display: grid; place-items: center; min-width: 30px; height: 30px; padding: 0 7px; border: 1px solid #b9c5d0; border-bottom-width: 3px; border-radius: 7px; color: var(--color-ink); background: white; font: 800 13px/1 inherit; }
+.shortcut-key-card span { min-width: 0; }
+.shortcut-key-card strong, .shortcut-key-card small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shortcut-key-card strong { font-size: 11px; }
+.shortcut-key-card small { margin-top: 3px; color: var(--color-muted); font-size: 9px; }
+.shortcut-key-card > svg { color: var(--color-primary); }
+.shortcut-product-picker { padding: 14px; border: 1px solid var(--color-line); border-radius: var(--radius-md); background: #fafcfd; }
+.shortcut-product-picker > header { display: flex; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.shortcut-product-picker > header h3 { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.shortcut-product-picker > header p { margin-top: 3px; color: var(--color-muted); font-size: 10px; }
+.shortcut-remove { display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 0 10px; border: 1px solid #f1b8b8; border-radius: 8px; color: var(--color-red); background: white; font-size: 10px; font-weight: 800; }
+.shortcut-product-picker .catalog-search { width: 100%; max-width: none; margin-bottom: 10px; background: white; }
+.shortcut-product-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; max-height: 310px; overflow-y: auto; overscroll-behavior: contain; }
+.shortcut-product-list > button { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 9px; min-height: 52px; padding: 9px 11px; border: 1px solid var(--color-line); border-radius: 9px; color: var(--color-text); background: white; text-align: left; }
+.shortcut-product-list > button:hover { border-color: #99d2b4; }
+.shortcut-product-list > button.selected { border-color: var(--color-primary); background: var(--color-primary-soft); }
+.shortcut-product-list strong, .shortcut-product-list small { display: block; }
+.shortcut-product-list strong { font-size: 11px; }
+.shortcut-product-list small { margin-top: 3px; color: var(--color-muted); font-size: 9px; }
+.shortcut-product-list b { color: var(--color-ink); font-size: 10px; white-space: nowrap; }
+.shortcut-product-list svg { color: var(--color-primary); }
+.shortcut-settings-actions { display: flex; justify-content: flex-end; gap: 9px; }
+
+.billing-shortcut-strip { margin: 0 0 14px; padding: 11px 12px; border: 1px solid #d8e6df; border-radius: 10px; background: #f8fcfa; }
+.billing-shortcut-strip > header { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; color: var(--color-primary); }
+.billing-shortcut-strip > header > span { min-width: 0; }
+.billing-shortcut-strip > header strong, .billing-shortcut-strip > header small { display: block; }
+.billing-shortcut-strip > header strong { font-size: 11px; }
+.billing-shortcut-strip > header small { margin-top: 2px; color: var(--color-muted); font-size: 9px; font-weight: 500; }
+.billing-shortcut-strip > header b { margin-left: auto; padding: 4px 7px; border-radius: 999px; color: var(--color-primary); background: #dff4e8; font-size: 9px; white-space: nowrap; }
+.billing-shortcut-strip > div { display: flex; gap: 7px; overflow-x: auto; padding: 2px 2px 5px; scrollbar-width: thin; }
+.billing-shortcut-strip > div > button { flex: 0 0 auto; display: flex; align-items: center; gap: 7px; min-height: 42px; max-width: 180px; padding: 6px 10px 6px 7px; border: 1px solid #cce2d6; border-radius: 9px; color: var(--color-text); background: white; text-align: left; }
+.billing-shortcut-strip > div > button:hover:not(:disabled) { border-color: var(--color-primary); background: var(--color-primary-soft); }
+.billing-shortcut-strip > div > button:focus-visible { outline: 3px solid rgba(17,117,72,.18); outline-offset: 1px; }
+.billing-shortcut-strip > div > button:active:not(:disabled) { transform: translateY(1px); }
+.billing-shortcut-strip > div > button:disabled { cursor: not-allowed; opacity: .48; }
+.billing-shortcut-strip kbd { display: grid; place-items: center; width: 27px; height: 27px; border: 1px solid #aebbc6; border-bottom-width: 3px; border-radius: 6px; color: var(--color-ink); background: #f8fafb; font: 800 12px/1 inherit; }
+.billing-shortcut-strip button span { min-width: 0; }
+.billing-shortcut-strip button strong, .billing-shortcut-strip button small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.billing-shortcut-strip button strong { font-size: 10px; }
+.billing-shortcut-strip button small { margin-top: 2px; color: var(--color-muted); font-size: 8px; }
+
+@media (max-width: 760px) {
+  .shortcut-settings-toolbar { align-items: stretch; flex-direction: column; }
+  .shortcut-settings-toolbar > p { text-align: left; }
+  .shortcut-key-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shortcut-product-list { grid-template-columns: 1fr; max-height: 42vh; }
+  .shortcut-settings-actions { position: sticky; bottom: 0; padding-top: 10px; background: var(--color-surface); }
+  .shortcut-settings-actions .button { flex: 1; min-height: 44px; }
+  .billing-shortcut-strip { margin-right: -4px; margin-left: -4px; }
+  .billing-shortcut-strip > div > button { min-height: 46px; }
+}
 .customer-call-waiter { position: sticky; bottom: 0; z-index: 4; margin: 16px 0 0; padding: 12px 16px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--color-line); background: rgba(255,255,255,.96); }
 .customer-ready-hint { margin-bottom: 8px; color: #8b5700; font-size: 12px; font-weight: 700; }
 .customer-call-button { width: 100%; min-height: 48px; font-size: 15px; }

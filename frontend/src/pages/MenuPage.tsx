@@ -1,10 +1,11 @@
-import { CirclePlus, CookingPot, PackagePlus, Pencil, Pin, Search, Trash2, UtensilsCrossed } from 'lucide-react'
+import { CirclePlus, CookingPot, Keyboard, PackagePlus, Pencil, Pin, Search, Trash2, UtensilsCrossed } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FormEvent, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ConfirmDialog } from '../components/ui/Feedback'
 import { useAuth } from '../features/auth/AuthContext'
 import { can } from '../features/auth/permissions'
+import { BillingShortcutSettings } from '../features/billing/BillingShortcutSettings'
 import { api, errorMessage } from '../lib/api'
 import type { ApiEnvelope, Category, KitchenStation, Outlet, Paginated, Product } from '../types/api'
 import { money } from './opsShared'
@@ -14,9 +15,9 @@ function Heading({ eyebrow, title, text, action }: { eyebrow: string; title: str
 type DeleteTarget = { kind: 'category' | 'station'; id: number; name: string } | null
 
 export function MenuPage() {
-  const { session } = useAuth(); const manage = can(session, 'catalog.manage')
+  const { session, activeOutletId } = useAuth(); const manage = can(session, 'catalog.manage')
   const [categories, setCategories] = useState<Category[]>([]); const [stations, setStations] = useState<KitchenStation[]>([]); const [products, setProducts] = useState<Product[]>([]); const [outlets, setOutlets] = useState<Outlet[]>([])
-  const [error, setError] = useState(''); const [success, setSuccess] = useState(''); const [panel, setPanel] = useState<'product' | 'category' | 'station' | null>(null)
+  const [error, setError] = useState(''); const [success, setSuccess] = useState(''); const [panel, setPanel] = useState<'product' | 'category' | 'station' | 'shortcuts' | null>(null)
   const [editing, setEditing] = useState<Product | null>(null); const [editingCategory, setEditingCategory] = useState<Category | null>(null); const [editingStation, setEditingStation] = useState<KitchenStation | null>(null)
   const [deleting, setDeleting] = useState<DeleteTarget>(null)
   const [params] = useSearchParams(); const [query, setQuery] = useState(params.get('q') ?? '')
@@ -44,7 +45,7 @@ export function MenuPage() {
     } catch (err) { setError(errorMessage(err)) }
   }, [session])
   useEffect(() => { const task = window.setTimeout(() => { void load() }, 0); return () => window.clearTimeout(task) }, [load])
-  function openPanel(next: 'product' | 'category' | 'station') {
+  function openPanel(next: 'product' | 'category' | 'station' | 'shortcuts') {
     setError(''); setSuccess('')
     setPanel(next)
     if (next !== 'product') setEditing(null)
@@ -105,7 +106,8 @@ export function MenuPage() {
     return matchesCategory && `${product.name} ${product.sku ?? ''} ${product.barcode ?? ''}`.toLowerCase().includes(query.toLowerCase())
   })
   return <>
-    <Heading eyebrow="CATALOG" title="Menu & products" text="Keep prices, tax and kitchen routing accurate. Inventory tracking is optional and never blocks orders." action={manage ? <div className="heading-actions"><button className="button button-secondary" type="button" onClick={() => openPanel('category')}><CirclePlus size={16} />Category</button>{outlets.length > 0 && <button className="button button-secondary" type="button" onClick={() => openPanel('station')}><CookingPot size={16} />Station</button>}<button className="button button-primary" type="button" onClick={() => { setEditing(null); openPanel('product') }}><PackagePlus size={16} />Add product</button></div> : undefined} />
+    <Heading eyebrow="CATALOG" title="Menu & products" text="Keep prices, tax and kitchen routing accurate. Inventory tracking is optional and never blocks orders." action={manage ? <div className="heading-actions"><button className="button button-secondary" type="button" onClick={() => openPanel('shortcuts')}><Keyboard size={16} />Billing shortcuts</button><button className="button button-secondary" type="button" onClick={() => openPanel('category')}><CirclePlus size={16} />Category</button>{outlets.length > 0 && <button className="button button-secondary" type="button" onClick={() => openPanel('station')}><CookingPot size={16} />Station</button>}<button className="button button-primary" type="button" onClick={() => { setEditing(null); openPanel('product') }}><PackagePlus size={16} />Add product</button></div> : undefined} />
+    {panel === 'shortcuts' && <BillingShortcutSettings products={products} stations={stations} outlets={session?.outlets ?? []} initialOutletId={activeOutletId} currencyCode={session?.hotel.currency_code} onClose={() => setPanel(null)} onSaved={(message) => { setSuccess(message); setError('') }} />}
     {panel === 'product' && <form className="settings-card compact-form" onSubmit={saveProduct}>
       <div className="role-form-heading"><div><h2>{editing ? `Edit ${editing.name}` : 'Add product'}</h2><p>Prices and tax are saved securely by the server.</p></div><button type="button" className="button button-secondary" onClick={() => { setPanel(null); setEditing(null) }}>Cancel</button></div>
       <div className="form-grid">

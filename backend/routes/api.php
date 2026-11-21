@@ -17,6 +17,7 @@ use App\Http\Controllers\Api\OnboardingController;
 use App\Http\Controllers\Api\OutletController;
 use App\Http\Controllers\Api\PermissionController;
 use App\Http\Controllers\Api\ProductController;
+use App\Http\Controllers\Api\ProductShortcutController;
 use App\Http\Controllers\Api\PublicTableStatusController;
 use App\Http\Controllers\Api\PushSubscriptionController;
 use App\Http\Controllers\Api\RecipeController;
@@ -86,6 +87,8 @@ Route::prefix('v1')->group(function (): void {
         Route::get('products', [ProductController::class, 'index'])->middleware('permission:catalog.view,orders.create');
         Route::post('products', [ProductController::class, 'store'])->middleware('permission:catalog.manage');
         Route::match(['put', 'patch'], 'products/{product}', [ProductController::class, 'update'])->middleware('permission:catalog.manage');
+        Route::get('outlets/{outlet}/product-shortcuts', [ProductShortcutController::class, 'index'])->middleware('permission:billing.view,orders.create,catalog.manage');
+        Route::put('outlets/{outlet}/product-shortcuts', [ProductShortcutController::class, 'update'])->middleware('permission:catalog.manage');
         Route::get('recipes', [RecipeController::class, 'index'])->middleware('permission:catalog.manage');
         Route::post('recipes', [RecipeController::class, 'store'])->middleware('permission:catalog.manage');
         Route::match(['put', 'patch'], 'recipes/{recipe}', [RecipeController::class, 'update'])->middleware('permission:catalog.manage');
