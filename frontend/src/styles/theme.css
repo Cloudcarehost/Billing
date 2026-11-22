@@ -200,8 +200,7 @@ button, input, select, textarea { font: inherit; } button { cursor: pointer; } a
   .shortcut-product-list { grid-template-columns: 1fr; max-height: 42vh; }
   .shortcut-settings-actions { position: sticky; bottom: 0; padding-top: 10px; background: var(--color-surface); }
   .shortcut-settings-actions .button { flex: 1; min-height: 44px; }
-  .billing-shortcut-strip { margin-right: -4px; margin-left: -4px; }
-  .billing-shortcut-strip > div > button { min-height: 46px; }
+  .billing-shortcut-strip { display: none; }
 }
 
 /* Gullak savings */
