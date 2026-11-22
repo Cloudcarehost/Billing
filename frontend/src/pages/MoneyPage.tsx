@@ -1,5 +1,5 @@
 import { Banknote, BookOpenCheck, Calculator, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CirclePlus, CreditCard, HandCoins, Pencil, Plus, RefreshCw, Trash2, WalletCards, X } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Modal, ConfirmDialog } from '../components/ui/Feedback'
@@ -48,6 +48,7 @@ const isLedger = (entry: LedgerEntry) => entry.editable === true && typeof entry
 const CATEGORIES = ['Groceries', 'Construction', 'Rent', 'Electricity', 'Other']
 const ENTRY_PAGE_SIZE = 5
 const REGISTER_PAGE_SIZE = 5
+const GullakSection = lazy(() => import('../features/finance/GullakSection'))
 const registerDate = (value: string, today: string) => {
   const date = new Date(`${value}T00:00:00`)
   const formatted = Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('en-GB')
@@ -266,6 +267,7 @@ export function MoneyPage() {
       type: entryType,
       category: category.trim() || 'Other',
       amount: Number(values.get('amount')),
+      payment_method: entryType === 'expense' ? String(values.get('payment_method') || 'upi') : null,
       comment: String(values.get('comment') || '') || null,
       occurred_on: String(values.get('occurred_on')),
     }
@@ -361,7 +363,7 @@ export function MoneyPage() {
     {loading && (!data || !registerData) ? <section className="dashboard-metrics">{['one', 'two', 'three', 'four'].map((key) => <div key={key} className="loading-skeleton metric-skeleton" />)}</section> : data && registerData && <>
       <section className="dashboard-metrics money-register-kpis">
         <article className="dashboard-metric blue"><span><WalletCards size={18} /></span><small>Payments received</small><strong>{money(registerData.summary.collections, currency)}</strong><em>Cash and online collections, less refunds</em></article>
-        <article className="dashboard-metric amber"><span><HandCoins size={18} /></span><small>Total Expenses</small><strong>{money(registerData.summary.expenses, currency)}</strong><em>Recorded expenses in this period</em></article>
+        <article className="dashboard-metric amber"><span><HandCoins size={18} /></span><small>Total Expenses</small><strong>{money(registerData.summary.expenses, currency)}</strong><em>(Cash {money(registerData.summary.expense_methods.cash, currency)} · Online {money(registerData.summary.expense_methods.online, currency)}{Number(registerData.summary.expense_methods.unspecified) > 0 ? ` · Unspecified ${money(registerData.summary.expense_methods.unspecified, currency)}` : ''})</em></article>
         <article className="dashboard-metric blue"><span><CreditCard size={18} /></span><small>Total Online (Received)</small><strong>{registerData.summary.actual_online === null ? 'Not entered' : money(registerData.summary.actual_online, currency)}</strong><em>Latest verified online balance</em></article>
         <article className="dashboard-metric green"><span><Banknote size={18} /></span><small>Total Cash (In Hand)</small><strong>{registerData.summary.actual_cash === null ? 'Not entered' : money(registerData.summary.actual_cash, currency)}</strong><em>Latest verified cash balance</em></article>
       </section>
@@ -384,13 +386,14 @@ export function MoneyPage() {
       {calculation && <section className="data-card daily-calculation-card"><div className="data-card-heading"><Calculator size={19} /><h2>{calculation.business_date === today ? "Today's" : 'Daily'} Calculation ({registerDate(calculation.business_date, today).replace(' (Today)', '')})</h2></div><div className="daily-calculation-flow"><span><small>Yesterday Total</small><strong>{money(calculation.yesterday_total, currency)}</strong></span><b>+</b><span className="positive-box"><small>Payments received</small><strong>{money(calculation.collections, currency)}</strong></span>{Number(calculation.other_income) !== 0 && <><b>+</b><span className="positive-box"><small>Other Income</small><strong>{money(calculation.other_income, currency)}</strong></span></>}<b>−</b><span className="negative-box"><small>Expenses</small><strong>{money(calculation.expenses, currency)}</strong></span><b>=</b><span className="expected-box"><small>Expected Total</small><strong>{money(calculation.expected_total, currency)}</strong></span><i /><span className="positive-box"><small>Actual Total</small><strong>{calculation.actual_total === null ? 'Not entered' : money(calculation.actual_total, currency)}</strong></span><span className={calculation.status === 'short' ? 'negative-box' : 'positive-box'}><small>Difference</small><strong>{calculation.difference === null ? '—' : money(calculation.difference, currency)}</strong></span><span className={`calculation-result ${calculation.status}`}>{calculation.status === 'matched' ? <><CircleCheck size={16} />Amounts Matched</> : calculation.status === 'not_entered' ? 'Awaiting daily entry' : calculation.status === 'partial' ? 'Waiting for the other balance' : calculation.status === 'short' ? 'Cash is short' : 'Extra balance found'}</span></div></section>}
       <section className="data-card money-entries">
         <div className="data-card-heading"><HandCoins size={19} /><h2>Entries</h2><span>{entries.length ? `${entryFrom}–${entryTo} of ${entries.length}` : 0}</span></div>
-        <div className="data-list">{pagedEntries.map((entry) => <div className={`data-row money-entry-row${focusCategory && entry.category.toLowerCase() === focusCategory ? ' is-match' : ''}`} key={String(entry.id)}><div><strong>{entry.category}{firstName(entry.creator?.name) && <span className="money-entry-creator"> (by {firstName(entry.creator?.name)})</span>}</strong><small>{payOn(entry.occurred_on)} · {entryKind(entry)}{entry.comment ? ` · ${entry.comment}` : ''}</small></div><b className={entry.type === 'income' ? 'positive' : 'negative'}>{entry.type === 'income' ? '+' : '−'}{money(entry.amount, currency)}</b>{mayManage && isLedger(entry) && <span className="row-actions"><button className="row-action" type="button" title="Edit entry" onClick={() => openEntry(entry)}><Pencil size={18} /></button><button className="row-action danger" type="button" title="Delete entry" onClick={() => setDeleting(entry)}><Trash2 size={18} /></button></span>}</div>)}{!entries.length && <p className="empty-row">No deducted or added entries in this period.</p>}</div>
+        <div className="data-list">{pagedEntries.map((entry) => <div className={`data-row money-entry-row${focusCategory && entry.category.toLowerCase() === focusCategory ? ' is-match' : ''}`} key={String(entry.id)}><div><strong>{entry.category}{firstName(entry.creator?.name) && <span className="money-entry-creator"> (by {firstName(entry.creator?.name)})</span>}</strong><small>{payOn(entry.occurred_on)} · {entryKind(entry)}{entry.comment ? ` · ${entry.comment}` : ''}</small></div>{entry.type === 'expense' && <span className={`money-entry-method ${entry.payment_method ?? 'unspecified'}`}>{entry.payment_method === 'cash' ? 'Cash' : entry.payment_method === 'upi' ? 'UPI' : 'Unspecified'}</span>}<b className={entry.type === 'income' ? 'positive' : 'negative'}>{entry.type === 'income' ? '+' : '−'}{money(entry.amount, currency)}</b>{mayManage && isLedger(entry) && <span className="row-actions"><button className="row-action" type="button" title="Edit entry" onClick={() => openEntry(entry)}><Pencil size={18} /></button><button className="row-action danger" type="button" title="Delete entry" onClick={() => setDeleting(entry)}><Trash2 size={18} /></button></span>}</div>)}{!entries.length && <p className="empty-row">No deducted or added entries in this period.</p>}</div>
         {entries.length > ENTRY_PAGE_SIZE && <nav className="money-pager" aria-label="Entries pages">
           <button type="button" className="button button-secondary" disabled={currentEntryPage <= 1} onClick={() => setEntryPage(currentEntryPage - 1)}><ChevronLeft size={16} />Prev</button>
           <span>Page {currentEntryPage} of {entryPages}</span>
           <button type="button" className="button button-secondary" disabled={currentEntryPage >= entryPages} onClick={() => setEntryPage(currentEntryPage + 1)}>Next<ChevronRight size={16} /></button>
         </nav>}
       </section>
+      <Suspense fallback={<section className="gullak-section" aria-label="Loading Gullak savings"><div className="gullak-loading"><div className="loading-skeleton" /><div className="loading-skeleton" /><div className="loading-skeleton" /></div></section>}><GullakSection /></Suspense>
     </>}
     <Modal open={entryForm !== null} title={editingEntry ? 'Edit entry' : 'Add expense'} description="Type the amount, pick what it was for, and add a short comment. Date defaults to today." onClose={() => !saving && setEntryForm(null)}>
       <form key={String(editingEntry?.id ?? 'new-entry')} className="compact-form money-form" onSubmit={saveEntry}>
@@ -399,6 +402,7 @@ export function MoneyPage() {
           <button type="button" className={entryType === 'income' ? 'selected' : ''} onClick={() => setEntryType('income')}>Other income</button>
         </div>
         <label className="field money-amount-field"><span>Amount</span><input name="amount" type="number" inputMode="decimal" min="0.01" step="0.01" required autoComplete="off" enterKeyHint="next" defaultValue={editingEntry?.amount ?? ''} placeholder="0.00" /></label>
+        {entryType === 'expense' && <label className="field"><span>Payment mode</span><select name="payment_method" required defaultValue={editingEntry?.payment_method ?? 'upi'}><option value="upi">UPI / Online</option><option value="cash">Cash</option></select></label>}
         <div className="field"><span className="money-category-heading">What for<button type="button" onClick={() => { setManagingCategories((current) => !current); setEditingCategory(null) }}>{managingCategories ? 'Done' : 'Manage'}</button></span>
           <div className="money-chips" role="group" aria-label="What for">
             {whatForOptions.map((item) => editingCategory?.toLowerCase() === item.toLowerCase()

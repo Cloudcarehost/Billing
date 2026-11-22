@@ -152,6 +152,11 @@ class ReportService
                 'expenses' => Money::fromMinor($bucket['expenses']),
             ], $buckets)),
             'expense_breakdown' => $current['breakdown'],
+            'expense_methods' => [
+                'cash' => Money::fromMinor($current['expense_methods']['cash']),
+                'online' => Money::fromMinor($current['expense_methods']['online']),
+                'unspecified' => Money::fromMinor($current['expense_methods']['unspecified']),
+            ],
             'menu_performance' => $this->menuPerformance($hotel, $from, $to, $outletId),
             'payments' => $this->paymentAnalysis($hotel, $from, $to, $outletId),
             'daily' => array_values(array_map(fn (array $bucket) => [
@@ -343,7 +348,7 @@ class ReportService
     }
 
     /**
-     * @return array{gross: int, net: int, discounts: int, bills: int, discounted_bills: int, expenses: int, days: array<string, array{bills: int, gross: int, discounts: int, net: int, expenses: int}>, breakdown: list<array{category: string, amount: string, count: int, share: float}>}
+     * @return array{gross: int, net: int, discounts: int, bills: int, discounted_bills: int, expenses: int, expense_methods: array{cash: int, online: int, unspecified: int}, days: array<string, array{bills: int, gross: int, discounts: int, net: int, expenses: int}>, breakdown: list<array{category: string, amount: string, count: int, share: float}>}
      */
     private function periodSnapshot(Hotel $hotel, string $from, string $to, ?int $outletId, FinanceService $finance): array
     {
@@ -381,17 +386,20 @@ class ReportService
 
         $categories = [];
         $expenseTotal = 0;
+        $expenseMethods = ['cash' => 0, 'online' => 0, 'unspecified' => 0];
         $ledger = LedgerEntry::query()
             ->where('hotel_id', $hotel->id)
             ->where('type', 'expense')
-            ->whereBetween('occurred_on', [$from, $to])
-            ->get(['category', 'amount', 'occurred_on']);
+            ->whereBetween('occurred_on', [$from, $to.' 23:59:59'])
+            ->get(['category', 'amount', 'occurred_on', 'payment_method']);
         foreach ($ledger as $entry) {
             $day = $entry->occurred_on instanceof \DateTimeInterface ? CarbonImmutable::parse($entry->occurred_on)->toDateString() : (string) $entry->occurred_on;
             $minor = Money::toMinor($entry->amount);
             $this->addExpenseDay($days, $day, $minor);
             $this->addBreakdown($categories, (string) $entry->category, $minor, 1);
             $expenseTotal += $minor;
+            $method = $entry->payment_method === 'cash' ? 'cash' : ($entry->payment_method === 'upi' ? 'online' : 'unspecified');
+            $expenseMethods[$method] += $minor;
         }
         foreach ($finance->standingLines($hotel, $from, $to) as $line) {
             $dates = $line['due_dates'];
@@ -401,6 +409,7 @@ class ReportService
                     $this->addExpenseDay($days, $date, $rateMinor);
                     $this->addBreakdown($categories, $line['name'], $rateMinor, 1);
                     $expenseTotal += $rateMinor;
+                    $expenseMethods['unspecified'] += $rateMinor;
                 }
 
                 continue;
@@ -409,6 +418,7 @@ class ReportService
             $this->addExpenseDay($days, $from, $amountMinor);
             $this->addBreakdown($categories, $line['name'], $amountMinor, max(1, (int) $line['units']));
             $expenseTotal += $amountMinor;
+            $expenseMethods['unspecified'] += $amountMinor;
         }
 
         uasort($categories, fn (array $left, array $right) => $right['amount'] <=> $left['amount']);
@@ -429,6 +439,7 @@ class ReportService
             'bills' => $bills,
             'discounted_bills' => $discountedBills,
             'expenses' => $expenseTotal,
+            'expense_methods' => $expenseMethods,
             'days' => $days,
             'breakdown' => $breakdown,
         ];

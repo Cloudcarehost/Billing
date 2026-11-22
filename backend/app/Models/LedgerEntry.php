@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class LedgerEntry extends Model
 {
-    protected $fillable = ['hotel_id', 'outlet_id', 'created_by', 'type', 'category', 'amount', 'comment', 'occurred_on'];
+    protected $fillable = ['hotel_id', 'outlet_id', 'created_by', 'type', 'payment_method', 'category', 'amount', 'comment', 'occurred_on'];
 
     protected function casts(): array
     {

@@ -89,6 +89,11 @@ class Hotel extends Model
         return $this->hasMany(DailyMoneyRegister::class);
     }
 
+    public function savingsPots(): HasMany
+    {
+        return $this->hasMany(SavingsPot::class);
+    }
+
     public function customerComplaints(): HasMany
     {
         return $this->hasMany(CustomerComplaint::class);

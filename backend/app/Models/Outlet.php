@@ -67,6 +67,11 @@ class Outlet extends Model
         return $this->hasMany(DailyMoneyRegister::class);
     }
 
+    public function savingsPots(): HasMany
+    {
+        return $this->hasMany(SavingsPot::class);
+    }
+
     public function productShortcuts(): HasMany
     {
         return $this->hasMany(OutletProductShortcut::class);

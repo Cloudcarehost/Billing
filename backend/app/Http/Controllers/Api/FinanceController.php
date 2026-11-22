@@ -37,7 +37,7 @@ class FinanceController extends ApiController
             LedgerEntry::query()
                 ->where('hotel_id', $hotel->id)
                 ->when($request->attributes->get('currentOutletId'), fn ($query, $id) => $query->where('outlet_id', $id))
-                ->whereBetween('occurred_on', [$from, $to])
+                ->whereBetween('occurred_on', [$from, $to.' 23:59:59'])
                 ->with('creator:id,name')
                 ->orderByDesc('occurred_on')
                 ->orderByDesc('id')
@@ -187,11 +187,12 @@ class FinanceController extends ApiController
         return ['from' => $data['from'], 'to' => $data['to']];
     }
 
-    /** @return array{type: string, category: string, amount: float, comment: ?string, occurred_on: string} */
+    /** @return array{type?: string, payment_method?: ?string, category?: string, amount?: float, comment?: ?string, occurred_on?: string} */
     private function entryData(Request $request, ?LedgerEntry $entry = null): array
     {
         $data = $request->validate([
             'type' => [$entry ? 'sometimes' : 'required', Rule::in(['expense', 'income'])],
+            'payment_method' => ['nullable', Rule::in(['upi', 'cash'])],
             'category' => [$entry ? 'sometimes' : 'required', 'string', 'max:80'],
             'amount' => [$entry ? 'sometimes' : 'required', 'numeric', 'gt:0'],
             'comment' => ['nullable', 'string', 'max:1000'],
@@ -199,6 +200,14 @@ class FinanceController extends ApiController
         ]);
         if (isset($data['comment'])) {
             $data['comment'] = filled($data['comment']) ? trim((string) $data['comment']) : null;
+        }
+        $type = $data['type'] ?? $entry?->type;
+        if ($type === 'income') {
+            $data['payment_method'] = null;
+        } elseif (! $entry && ! isset($data['payment_method'])) {
+            $data['payment_method'] = 'upi';
+        } elseif ($entry?->type === 'income' && $type === 'expense' && ! isset($data['payment_method'])) {
+            $data['payment_method'] = 'upi';
         }
 
         return $data;

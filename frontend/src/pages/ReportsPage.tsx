@@ -26,6 +26,7 @@ type Overview = {
   kpis: { gross_sales: Kpi; net_sales: Kpi; expenses: Kpi; surplus: Kpi; discounts: Kpi }
   series: { label: string; net_sales: string; expenses: string }[]
   expense_breakdown: { category: string; amount: string; count: number; share: number }[]
+  expense_methods: { cash: string; online: string; unspecified: string }
   menu_performance: {
     categories: { category: string; quantity: number; net_sales: string; share: number }[]
     items: { item: string; category: string; quantity: number; net_sales: string }[]
@@ -188,7 +189,7 @@ export function ReportsPage() {
       <section className="dashboard-metrics reports-kpis">
         <KpiCard tone="green" icon={<WalletCards size={18} />} label="Gross sales" value={money(data.kpis.gross_sales.amount, currency)} hint={`${data.kpis.gross_sales.bills ?? 0} bill${(data.kpis.gross_sales.bills ?? 0) === 1 ? '' : 's'}`} change={changeLabel(data.kpis.gross_sales.change_percent)} />
         <KpiCard tone="blue" icon={<BarChart3 size={18} />} label="Net sales" value={money(data.kpis.net_sales.amount, currency)} hint="Billed total after discounts" change={changeLabel(data.kpis.net_sales.change_percent)} />
-        <KpiCard tone="amber" icon={<HandCoins size={18} />} label="Recorded expenses" value={money(data.kpis.expenses.amount, currency)} hint={data.expenses_hotel_wide ? 'Expenses are hotel-wide.' : 'Ledger plus standing costs'} change={changeLabel(data.kpis.expenses.change_percent)} />
+        <KpiCard tone="amber" icon={<HandCoins size={18} />} label="Recorded expenses" value={money(data.kpis.expenses.amount, currency)} hint={`Cash ${money(data.expense_methods.cash, currency)} · Online ${money(data.expense_methods.online, currency)}${Number(data.expense_methods.unspecified) > 0 ? ` · Unspecified ${money(data.expense_methods.unspecified, currency)}` : ''}`} change={changeLabel(data.kpis.expenses.change_percent)} />
         <KpiCard tone={Number(data.kpis.surplus.amount) < 0 ? 'red' : 'green'} icon={<Wallet size={18} />} label="Est. operating surplus" value={money(data.kpis.surplus.amount, currency)} hint={data.expenses_hotel_wide ? 'Expenses are hotel-wide. Before untracked costs.' : 'Before inventory and unrecorded costs'} change={changeLabel(data.kpis.surplus.change_percent)} />
         <KpiCard tone="purple" icon={<Banknote size={18} />} label="Discounts" value={money(data.kpis.discounts.amount, currency)} hint={`${data.kpis.discounts.bills ?? 0} discounted bill${(data.kpis.discounts.bills ?? 0) === 1 ? '' : 's'}${data.kpis.discounts.percent != null ? ` · ${data.kpis.discounts.percent}% of gross` : ''}`} change={changeLabel(data.kpis.discounts.change_percent)} />
       </section>

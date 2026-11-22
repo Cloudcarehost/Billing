@@ -31,17 +31,20 @@ class DailyMoneyRegisterService
             ->where('hotel_id', $hotel->id)
             ->where('outlet_id', $outletId)
             ->whereBetween('occurred_on', [$from, $effectiveTo.' 23:59:59'])
-            ->selectRaw('occurred_on, type, SUM(amount) as amount')
-            ->groupBy('occurred_on', 'type')
+            ->selectRaw('occurred_on, type, payment_method, SUM(amount) as amount')
+            ->groupBy('occurred_on', 'type', 'payment_method')
             ->get();
         $expenses = [];
         $income = [];
+        $expenseMethods = ['cash' => 0, 'online' => 0, 'unspecified' => 0];
         foreach ($ledger as $entry) {
             $date = CarbonImmutable::parse($entry->occurred_on)->toDateString();
             if ($entry->type === 'income') {
                 $income[$date] = ($income[$date] ?? 0) + Money::toMinor($entry->amount);
             } else {
                 $expenses[$date] = ($expenses[$date] ?? 0) + Money::toMinor($entry->amount);
+                $method = $entry->payment_method === 'cash' ? 'cash' : ($entry->payment_method === 'upi' ? 'online' : 'unspecified');
+                $expenseMethods[$method] += Money::toMinor($entry->amount);
             }
         }
 
@@ -116,6 +119,11 @@ class DailyMoneyRegisterService
             'summary' => [
                 'collections' => Money::fromMinor($periodCollections),
                 'expenses' => Money::fromMinor($periodExpenses),
+                'expense_methods' => [
+                    'cash' => Money::fromMinor($expenseMethods['cash']),
+                    'online' => Money::fromMinor($expenseMethods['online']),
+                    'unspecified' => Money::fromMinor($expenseMethods['unspecified']),
+                ],
                 'other_income' => Money::fromMinor($periodIncome),
                 'actual_online' => $latest?->actual_online !== null ? Money::fromMinor(Money::toMinor($latest->actual_online)) : null,
                 'actual_cash' => $latest?->actual_cash !== null ? Money::fromMinor(Money::toMinor($latest->actual_cash)) : null,

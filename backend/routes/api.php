@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\RecipeController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\SecurityController;
+use App\Http\Controllers\Api\SavingsPotController;
 use App\Http\Controllers\Api\StaffRecordController;
 use App\Http\Controllers\Api\SupplierController;
 use App\Http\Controllers\Api\TablePublicLinkController;
@@ -142,6 +143,12 @@ Route::prefix('v1')->group(function (): void {
         Route::get('finance/standing-costs', [FinanceController::class, 'standingCosts'])->middleware('permission:finance.view');
         Route::post('finance/standing-costs', [FinanceController::class, 'storeStandingCost'])->middleware('permission:finance.manage');
         Route::match(['put', 'patch'], 'finance/standing-costs/{cost}', [FinanceController::class, 'updateStandingCost'])->middleware('permission:finance.manage');
+        Route::get('finance/gullaks', [SavingsPotController::class, 'index'])->middleware('permission:finance.view');
+        Route::post('finance/gullaks', [SavingsPotController::class, 'store'])->middleware('permission:finance.manage');
+        Route::match(['put', 'patch'], 'finance/gullaks/{gullak}', [SavingsPotController::class, 'update'])->middleware('permission:finance.manage');
+        Route::delete('finance/gullaks/{gullak}', [SavingsPotController::class, 'destroy'])->middleware('permission:finance.manage');
+        Route::get('finance/gullaks/{gullak}/movements', [SavingsPotController::class, 'movements'])->middleware('permission:finance.view');
+        Route::post('finance/gullaks/{gullak}/movements', [SavingsPotController::class, 'storeMovement'])->middleware(['permission:finance.manage', 'idempotent:gullak-movement']);
 
         Route::get('tables/status', [DiningTableController::class, 'status'])->middleware('permission:tables.view');
         Route::post('tables/{table}/acknowledge-waiter-call', [DiningTableController::class, 'acknowledgeWaiterCall'])->middleware('permission:tables.view,orders.create');

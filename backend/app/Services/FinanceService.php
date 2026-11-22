@@ -18,7 +18,7 @@ class FinanceService
         $ledgerMinor = Money::toMinor(LedgerEntry::query()
             ->where('hotel_id', $hotel->id)
             ->where('type', 'expense')
-            ->whereBetween('occurred_on', [$from, $to])
+            ->whereBetween('occurred_on', [$from, $to.' 23:59:59'])
             ->sum('amount'));
         $standingMinor = array_sum(array_map(
             fn (array $line) => Money::toMinor($line['amount']),
@@ -41,7 +41,7 @@ class FinanceService
         $entries = LedgerEntry::query()
             ->where('hotel_id', $hotel->id)
             ->when($outletId, fn ($query, $id) => $query->where('outlet_id', $id))
-            ->whereBetween('occurred_on', [$from, $to])
+            ->whereBetween('occurred_on', [$from, $to.' 23:59:59'])
             ->orderByDesc('occurred_on')
             ->orderByDesc('id')
             ->get();
@@ -228,6 +228,7 @@ class FinanceService
             return [
                 'id' => $entry->id,
                 'type' => $entry->type,
+                'payment_method' => $entry->payment_method,
                 'category' => $entry->category,
                 'amount' => Money::fromMinor(Money::toMinor($entry->amount)),
                 'comment' => $entry->comment,
