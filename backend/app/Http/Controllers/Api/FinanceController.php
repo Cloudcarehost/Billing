@@ -7,6 +7,7 @@ use App\Models\Hotel;
 use App\Models\LedgerEntry;
 use App\Models\Outlet;
 use App\Models\StandingCost;
+use App\Models\User;
 use App\Services\AuditService;
 use App\Services\DailyMoneyRegisterService;
 use App\Services\FinanceService;
@@ -14,6 +15,7 @@ use App\Services\ReportService;
 use App\Support\HotelDate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -22,27 +24,75 @@ class FinanceController extends ApiController
     public function summary(Request $request, FinanceService $finance): JsonResponse
     {
         $hotel = $request->attributes->get('currentHotel');
+        $options = $request->validate(['include_entries' => ['nullable', 'boolean']]);
 
         [$from, $to] = array_values($this->range($request, $hotel));
 
-        return $this->success($finance->summary($hotel, $from, $to, $request->attributes->get('currentOutletId')));
+        return $this->success($finance->summary(
+            $hotel,
+            $from,
+            $to,
+            $request->attributes->get('currentOutletId'),
+            (bool) ($options['include_entries'] ?? true)
+        ));
     }
 
     public function entries(Request $request): JsonResponse
     {
         $hotel = $request->attributes->get('currentHotel');
         [$from, $to] = array_values($this->range($request, $hotel));
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'created_by' => ['nullable', 'integer', 'min:1'],
+            'payment_method' => ['nullable', Rule::in(['upi', 'cash', 'unspecified'])],
+            'category' => ['nullable', 'string', 'max:80'],
+            'paginate' => ['nullable', 'boolean'],
+            'per_page' => ['nullable', 'integer', 'min:5', 'max:50'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $query = $this->applyEntryFilters(
+            $this->entryQuery($request, $hotel, $from, $to),
+            $filters
+        )
+            ->with('creator:id,name')
+            ->orderByDesc('occurred_on')
+            ->orderByDesc('id');
 
-        return $this->success(
-            LedgerEntry::query()
-                ->where('hotel_id', $hotel->id)
-                ->when($request->attributes->get('currentOutletId'), fn ($query, $id) => $query->where('outlet_id', $id))
-                ->whereBetween('occurred_on', [$from, $to.' 23:59:59'])
-                ->with('creator:id,name')
-                ->orderByDesc('occurred_on')
-                ->orderByDesc('id')
-                ->get()
-        );
+        if ((bool) ($filters['paginate'] ?? false)) {
+            $paginator = $query->paginate((int) ($filters['per_page'] ?? 5));
+            $paginator->through(fn (LedgerEntry $entry) => $this->presentEntry($entry));
+
+            return $this->paginated($paginator);
+        }
+
+        return $this->success($query->get());
+    }
+
+    public function entryFilterOptions(Request $request): JsonResponse
+    {
+        $hotel = $request->attributes->get('currentHotel');
+        [$from, $to] = array_values($this->range($request, $hotel));
+        $scope = $this->entryQuery($request, $hotel, $from, $to);
+        $categories = (clone $scope)
+            ->whereNotNull('category')
+            ->select('category')
+            ->distinct()
+            ->orderBy('category')
+            ->pluck('category')
+            ->values();
+        $creatorIds = (clone $scope)
+            ->whereNotNull('created_by')
+            ->distinct()
+            ->pluck('created_by');
+        $creators = User::query()
+            ->whereIn('id', $creatorIds)
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        return $this->success([
+            'categories' => $categories,
+            'creators' => $creators,
+        ]);
     }
 
     public function storeEntry(Request $request): JsonResponse
@@ -185,6 +235,59 @@ class FinanceController extends ApiController
         $data['to'] ??= $data['from'];
 
         return ['from' => $data['from'], 'to' => $data['to']];
+    }
+
+    private function entryQuery(Request $request, Hotel $hotel, string $from, string $to): Builder
+    {
+        return LedgerEntry::query()
+            ->where('hotel_id', $hotel->id)
+            ->when($request->attributes->get('currentOutletId'), fn (Builder $query, $id) => $query->where('outlet_id', $id))
+            ->whereBetween('occurred_on', [$from, $to.' 23:59:59']);
+    }
+
+    /** @param array<string, mixed> $filters */
+    private function applyEntryFilters(Builder $query, array $filters): Builder
+    {
+        $search = mb_strtolower(trim((string) ($filters['search'] ?? '')));
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function (Builder $query) use ($like) {
+                $query
+                    ->whereRaw('LOWER(category) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(comment, ?)) LIKE ?', ['', $like])
+                    ->orWhereHas('creator', fn (Builder $creator) => $creator->whereRaw('LOWER(name) LIKE ?', [$like]));
+            });
+        }
+        if (! empty($filters['created_by'])) {
+            $query->where('created_by', (int) $filters['created_by']);
+        }
+        if (! empty($filters['category'])) {
+            $query->whereRaw('LOWER(category) = ?', [mb_strtolower(trim((string) $filters['category']))]);
+        }
+        if (($filters['payment_method'] ?? null) === 'unspecified') {
+            $query->where('type', 'expense')->whereNull('payment_method');
+        } elseif (! empty($filters['payment_method'])) {
+            $query->where('type', 'expense')->where('payment_method', $filters['payment_method']);
+        }
+
+        return $query;
+    }
+
+    /** @return array<string, mixed> */
+    private function presentEntry(LedgerEntry $entry): array
+    {
+        return [
+            'id' => $entry->id,
+            'type' => $entry->type,
+            'payment_method' => $entry->payment_method,
+            'category' => $entry->category,
+            'amount' => $entry->amount,
+            'comment' => $entry->comment,
+            'occurred_on' => $entry->occurred_on?->toDateString(),
+            'creator' => $entry->creator ? ['id' => $entry->creator->id, 'name' => $entry->creator->name] : null,
+            'source' => 'ledger',
+            'editable' => true,
+        ];
     }
 
     /** @return array{type?: string, payment_method?: ?string, category?: string, amount?: float, comment?: ?string, occurred_on?: string} */

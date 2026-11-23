@@ -40,6 +40,8 @@ class SavingsPotTest extends TestCase
         ])->assertCreated()
             ->assertJsonPath('data.current_balance', '0.00')
             ->assertJsonPath('data.remaining_amount', '1000.00')
+            ->assertJsonPath('data.target_schedule', 'one_time')
+            ->assertJsonPath('data.next_target_date', '2026-11-30')
             ->assertJsonPath('data.status', 'active');
         $potId = $created->json('data.id');
 
@@ -150,6 +152,72 @@ class SavingsPotTest extends TestCase
         ])->assertForbidden();
 
         $this->assertSame($main->id, SavingsPot::query()->findOrFail($potId)->outlet_id);
+    }
+
+    public function test_monthly_gullaks_calculate_due_dates_and_can_switch_schedules(): void
+    {
+        $this->travelTo('2028-02-27 12:00:00');
+        [$owner, $hotel] = $this->ownerContext();
+        $outlet = $hotel->outlets()->sole();
+        $this->asUser($owner)->withHeader('X-Outlet-Id', (string) $outlet->id);
+
+        $created = $this->postJson('/api/v1/finance/gullaks', [
+            'name' => 'Monthly Rent',
+            'purpose' => 'rent',
+            'target_amount' => 12000,
+            'target_schedule' => 'monthly',
+            'target_day' => 31,
+            'target_date' => '2028-12-31',
+        ])->assertCreated()
+            ->assertJsonPath('data.target_schedule', 'monthly')
+            ->assertJsonPath('data.target_day', 31)
+            ->assertJsonPath('data.target_date', null)
+            ->assertJsonPath('data.next_target_date', '2028-02-29')
+            ->assertJsonPath('data.target_schedule_label', 'Due on the 31st of every month');
+        $potId = $created->json('data.id');
+
+        $this->travelTo('2028-02-29 12:00:00');
+        $this->getJson('/api/v1/finance/gullaks')->assertOk()
+            ->assertJsonPath('data.gullaks.0.next_target_date', '2028-02-29');
+        $this->travelTo('2028-03-01 12:00:00');
+        $this->getJson('/api/v1/finance/gullaks')->assertOk()
+            ->assertJsonPath('data.gullaks.0.next_target_date', '2028-03-31');
+
+        $this->patchJson("/api/v1/finance/gullaks/{$potId}", [
+            'target_schedule' => 'one_time',
+            'target_date' => '2028-04-15',
+            'target_day' => null,
+        ])->assertOk()
+            ->assertJsonPath('data.target_schedule', 'one_time')
+            ->assertJsonPath('data.target_day', null)
+            ->assertJsonPath('data.next_target_date', '2028-04-15');
+
+        $this->patchJson("/api/v1/finance/gullaks/{$potId}", [
+            'target_schedule' => 'monthly',
+        ])->assertUnprocessable()->assertJsonValidationErrors('target_day');
+        $this->patchJson("/api/v1/finance/gullaks/{$potId}", [
+            'target_schedule' => 'monthly',
+            'target_day' => 5,
+        ])->assertOk()
+            ->assertJsonPath('data.target_date', null)
+            ->assertJsonPath('data.target_day', 5)
+            ->assertJsonPath('data.next_target_date', '2028-03-05');
+
+        $this->postJson('/api/v1/finance/gullaks', [
+            'name' => 'Invalid Monthly Goal',
+            'purpose' => 'emi',
+            'target_amount' => 5000,
+            'target_schedule' => 'monthly',
+            'target_day' => 32,
+        ])->assertUnprocessable()->assertJsonValidationErrors('target_day');
+
+        $log = ActivityLog::query()
+            ->where('hotel_id', $hotel->id)
+            ->where('action', 'finance.gullak.updated')
+            ->latest('id')
+            ->firstOrFail();
+        $this->assertSame('monthly', data_get($log->properties, 'after.target_schedule'));
+        $this->assertSame(5, data_get($log->properties, 'after.target_day'));
     }
 
     private function member(Hotel $hotel, string $slug, string $email, array $outletIds): User

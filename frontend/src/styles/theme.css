@@ -250,7 +250,10 @@ button, input, select, textarea { font: inherit; } button { cursor: pointer; } a
 .gullak-card > header button:last-child:hover, .gullak-card > header button:last-child:focus-visible { color: var(--color-red); background: var(--color-red-soft); }
 .gullak-pot-art { display: block; width: min(150px, 72%); height: 140px; margin: -2px auto 1px; filter: drop-shadow(0 8px 6px rgba(100, 55, 39, .13)); }
 .gullak-card > h3 { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.gullak-card > small { min-height: 18px; margin: 2px 0 10px; overflow: hidden; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.gullak-card > small { min-height: 14px; margin: 2px 0 3px; overflow: hidden; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.gullak-card-schedule { display: grid; gap: 2px; min-height: 31px; margin: 0 0 9px; color: var(--color-muted); font-size: 8px; }
+.gullak-card-schedule strong { overflow: hidden; color: var(--color-text); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.gullak-card-schedule span { color: var(--color-primary); font-weight: 700; }
 .gullak-card > .gullak-progress { height: 4px; background: #f0dfd7; }
 .gullak-card > .gullak-progress i { background: #c96f4d; }
 .gullak-card-values { display: flex; justify-content: space-between; gap: 8px; margin: 8px 0 11px; text-align: left; }
@@ -270,6 +273,14 @@ button, input, select, textarea { font: inherit; } button { cursor: pointer; } a
 .app-modal:has(.gullak-form), .app-modal:has(.gullak-history-list) { width: min(620px, 100%); }
 .gullak-form { display: grid; gap: 13px; margin: 0; }
 .gullak-form .form-action-row { margin-top: 2px; }
+.gullak-schedule-toggle { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-top: 5px; }
+.gullak-schedule-toggle button { min-height: 44px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); color: var(--color-ink); background: white; font-size: 11px; font-weight: 800; }
+.gullak-schedule-toggle button:hover, .gullak-schedule-toggle button:focus-visible { border-color: var(--color-primary); outline: none; }
+.gullak-schedule-toggle button.selected { border-color: var(--color-primary); color: white; background: var(--color-primary); box-shadow: 0 5px 12px rgba(17,117,72,.16); }
+.gullak-schedule-preview { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; padding: 11px 13px; border: 1px solid #cfe7d8; border-radius: 9px; background: var(--color-primary-soft); }
+.gullak-schedule-preview span { color: var(--color-text); font-size: 10px; font-weight: 700; }
+.gullak-schedule-preview strong { color: var(--color-primary-dark); font-size: 11px; }
+.gullak-schedule-preview small { grid-column: 1 / -1; font-size: 8px; }
 .gullak-amount input { min-height: 58px; font-size: 27px; font-weight: 800; }
 .gullak-balance-preview { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 13px; border-radius: 8px; background: var(--color-primary-soft); }
 .gullak-balance-preview span { color: var(--color-text); font-size: 10px; }
@@ -307,6 +318,9 @@ button, input, select, textarea { font: inherit; } button { cursor: pointer; } a
   .gullak-new-card { min-height: 190px; }
   .gullak-list-heading > button { min-height: 40px; }
   .gullak-form .form-grid { grid-template-columns: 1fr; }
+  .gullak-schedule-toggle button { min-height: 48px; }
+  .gullak-schedule-preview { grid-template-columns: 1fr; }
+  .gullak-schedule-preview small { grid-column: auto; }
   .gullak-form .form-action-row { align-items: stretch; flex-direction: column-reverse; }
   .gullak-form .form-action-row .button { width: 100%; min-height: 46px; }
   .gullak-history-list > div:not(.loading-skeleton) { grid-template-columns: auto 1fr; }
@@ -441,6 +455,18 @@ button, input, select, textarea { font: inherit; } button { cursor: pointer; } a
 .money-entry-method { flex: 0 0 auto; min-width: 64px; padding: 5px 9px; border-radius: 999px; color: var(--color-blue); background: var(--color-blue-soft); font-size: 9px; font-weight: 800; text-align: center; }
 .money-entry-method.cash { color: var(--color-primary); background: var(--color-primary-soft); }
 .money-entry-method.unspecified { color: #7b6538; background: var(--color-amber-soft); }
+.money-filter-count { padding: 4px 8px; border-radius: 999px; color: var(--color-primary); background: var(--color-primary-soft); font-size: 9px; }
+.money-entry-filters { display: grid; grid-template-columns: minmax(230px, 1.6fr) repeat(3, minmax(135px, 1fr)) auto; align-items: end; gap: 10px; padding: 13px 16px; border-top: 1px solid var(--color-line); background: #fbfcfd; }
+.money-entry-filters .field { min-width: 0; }
+.money-entry-filters .field > span { font-size: 9px; }
+.money-entry-filters select, .money-entry-filters input { width: 100%; min-height: 40px; background: white; }
+.money-entry-search > div { display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 10px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); color: var(--color-muted); background: white; }
+.money-entry-search > div:focus-within { border-color: var(--color-primary); box-shadow: 0 0 0 3px rgba(17,117,72,.1); }
+.money-entry-search input { min-width: 0; min-height: 38px; padding: 0; border: 0; outline: 0; }
+.money-entry-search svg { flex: 0 0 auto; }
+.money-clear-filters { min-height: 40px; padding-inline: 12px; }
+.money-entry-results { min-height: 70px; transition: opacity .15s ease; }
+.money-entry-results.is-loading { opacity: .58; pointer-events: none; }
 .money-type-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
 .money-type-toggle button { min-height: 48px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); color: var(--color-ink); background: white; font-size: 14px; font-weight: 800; }
 .money-type-toggle button.selected { border-color: var(--color-primary); color: white; background: var(--color-primary); }
@@ -524,6 +550,9 @@ button, input, select, textarea { font: inherit; } button { cursor: pointer; } a
   .app-modal .money-form { padding-bottom: 4px; }
   .money-pager { flex-wrap: wrap; }
   .money-pager .button { flex: 1; min-height: 44px; }
+  .money-entry-filters { grid-template-columns: 1fr; padding: 13px; }
+  .money-entry-filters select, .money-entry-filters input, .money-entry-search > div, .money-clear-filters { min-height: 46px; }
+  .money-clear-filters { width: 100%; }
   .money-entry-row { flex-wrap: wrap; }
   .money-entry-row > div { flex-basis: calc(100% - 90px); }
   .money-entry-method { order: 2; }

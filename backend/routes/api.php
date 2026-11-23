@@ -134,6 +134,7 @@ Route::prefix('v1')->group(function (): void {
 
         Route::get('finance/summary', [FinanceController::class, 'summary'])->middleware('permission:finance.view');
         Route::get('finance/entries', [FinanceController::class, 'entries'])->middleware('permission:finance.view');
+        Route::get('finance/entry-filter-options', [FinanceController::class, 'entryFilterOptions'])->middleware('permission:finance.view');
         Route::get('finance/daily-register', [FinanceController::class, 'dailyRegister'])->middleware('permission:finance.view');
         Route::post('finance/daily-register', [FinanceController::class, 'storeDailyRegister'])->middleware('permission:finance.manage');
         Route::match(['put', 'patch'], 'finance/daily-register/{register}', [FinanceController::class, 'updateDailyRegister'])->middleware('permission:finance.manage');

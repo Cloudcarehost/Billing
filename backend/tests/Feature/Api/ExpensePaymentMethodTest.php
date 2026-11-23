@@ -71,6 +71,64 @@ class ExpensePaymentMethodTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors('payment_method');
     }
 
+    public function test_entries_can_be_searched_filtered_and_paginated_without_changing_totals(): void
+    {
+        $this->travelTo('2026-11-23 12:00:00');
+        [$owner, $hotel] = $this->ownerContext();
+        $outlet = $hotel->outlets()->sole();
+        $staff = User::factory()->create(['name' => 'Hemant Staff']);
+        $this->asUser($owner)->withHeader('X-Outlet-Id', (string) $outlet->id);
+
+        $makeEntry = fn (array $attributes) => LedgerEntry::query()->create([
+            'hotel_id' => $hotel->id,
+            'outlet_id' => $outlet->id,
+            'created_by' => $owner->id,
+            'type' => 'expense',
+            'payment_method' => 'upi',
+            'category' => 'Other',
+            'amount' => 10,
+            'occurred_on' => '2026-11-23',
+            ...$attributes,
+        ]);
+        $groceries = $makeEntry(['category' => 'Groceries', 'comment' => 'Fresh tomatoes', 'amount' => 100]);
+        $fuel = $makeEntry(['created_by' => $staff->id, 'category' => 'Fuel', 'comment' => 'Scooter petrol', 'payment_method' => 'cash', 'amount' => 200]);
+        $legacy = $makeEntry(['category' => 'Other', 'comment' => 'Old expense', 'payment_method' => null, 'amount' => 50]);
+        $makeEntry(['type' => 'income', 'category' => 'Bonus', 'comment' => 'Other income', 'payment_method' => null, 'amount' => 70]);
+        $makeEntry(['category' => 'Rent', 'payment_method' => 'cash', 'amount' => 10]);
+        $makeEntry(['category' => 'Utilities', 'amount' => 20]);
+
+        $this->getJson('/api/v1/finance/entries?from=2026-11-23&to=2026-11-23&paginate=1&per_page=5')
+            ->assertOk()
+            ->assertJsonCount(5, 'data')
+            ->assertJsonPath('meta.total', 6)
+            ->assertJsonPath('meta.last_page', 2);
+        $this->getJson('/api/v1/finance/entries?from=2026-11-23&to=2026-11-23&paginate=1&search=tomatoes')
+            ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $groceries->id);
+        $this->getJson('/api/v1/finance/entries?from=2026-11-23&to=2026-11-23&paginate=1&search=hemant')
+            ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $fuel->id);
+        $this->getJson('/api/v1/finance/entries?from=2026-11-23&to=2026-11-23&paginate=1&created_by='.$staff->id.'&payment_method=cash&category=Fuel')
+            ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $fuel->id);
+        $this->getJson('/api/v1/finance/entries?from=2026-11-23&to=2026-11-23&paginate=1&payment_method=unspecified')
+            ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $legacy->id);
+
+        $this->getJson('/api/v1/finance/entry-filter-options?from=2026-11-23&to=2026-11-23')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $staff->id, 'name' => 'Hemant Staff'])
+            ->assertJsonPath('data.categories.1', 'Fuel');
+
+        $this->getJson('/api/v1/finance/summary?from=2026-11-23&to=2026-11-23&include_entries=0')
+            ->assertOk()
+            ->assertJsonCount(0, 'data.entries')
+            ->assertJsonPath('data.extra_expenses', '380.00')
+            ->assertJsonPath('data.other_income', '70.00');
+        $this->getJson('/api/v1/finance/summary?from=2026-11-23&to=2026-11-23')
+            ->assertOk()->assertJsonCount(6, 'data.entries');
+        $this->getJson('/api/v1/finance/entries?from=2026-11-23&to=2026-11-23')
+            ->assertOk()->assertJsonCount(6, 'data');
+        $this->getJson('/api/v1/finance/entries?from=2026-11-23&to=2026-11-23&paginate=1&payment_method=card')
+            ->assertUnprocessable()->assertJsonValidationErrors('payment_method');
+    }
+
     private function asUser(User $user): static
     {
         $this->app['session']->flush();

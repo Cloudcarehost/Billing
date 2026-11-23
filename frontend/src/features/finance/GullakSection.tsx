@@ -5,7 +5,7 @@ import { ConfirmDialog, Modal } from '../../components/ui/Feedback'
 import { useAuth } from '../auth/AuthContext'
 import { can } from '../auth/permissions'
 import { api, errorMessage } from '../../lib/api'
-import type { ApiEnvelope, Paginated, SavingsPot, SavingsPotMovement, SavingsPotOverview, SavingsPotPurpose } from '../../types/api'
+import type { ApiEnvelope, Paginated, SavingsPot, SavingsPotMovement, SavingsPotOverview, SavingsPotPurpose, SavingsPotSchedule } from '../../types/api'
 
 type PotForm = SavingsPot | 'new' | null
 type MovementForm = { pot: SavingsPot; type: 'deposit' | 'withdrawal' } | null
@@ -29,6 +29,25 @@ const displayDate = (value?: string | null) => {
 const firstName = (name?: string | null) => name?.trim().split(/\s+/)[0] ?? ''
 const idempotencyHeaders = () => ({ 'Idempotency-Key': globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}` })
 const purposeLabel = (purpose: SavingsPotPurpose) => PURPOSES.find((entry) => entry.value === purpose)?.label ?? 'Savings goal'
+const ordinal = (day: number) => {
+  if (day % 100 >= 11 && day % 100 <= 13) return `${day}th`
+  if (day % 10 === 1) return `${day}st`
+  if (day % 10 === 2) return `${day}nd`
+  if (day % 10 === 3) return `${day}rd`
+  return `${day}th`
+}
+const monthlyTargetDate = (today: string, targetDay: number) => {
+  const current = new Date(`${today}T00:00:00`)
+  if (Number.isNaN(current.getTime()) || targetDay < 1 || targetDay > 31) return ''
+  const dateFor = (year: number, month: number) => new Date(year, month, Math.min(targetDay, new Date(year, month + 1, 0).getDate()))
+  let candidate = dateFor(current.getFullYear(), current.getMonth())
+  if (candidate < current) candidate = dateFor(current.getFullYear(), current.getMonth() + 1)
+  const year = candidate.getFullYear()
+  const month = String(candidate.getMonth() + 1).padStart(2, '0')
+  const day = String(candidate.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+const TARGET_DAYS = Array.from({ length: 31 }, (_, index) => index + 1)
 
 function GullakIllustration({ progress }: { progress: number }) {
   const rawId = useId()
@@ -65,6 +84,8 @@ export function GullakSection() {
   const [success, setSuccess] = useState('')
   const [formError, setFormError] = useState('')
   const [potForm, setPotForm] = useState<PotForm>(null)
+  const [targetSchedule, setTargetSchedule] = useState<SavingsPotSchedule>('monthly')
+  const [targetDay, setTargetDay] = useState('5')
   const [movementForm, setMovementForm] = useState<MovementForm>(null)
   const [movementAmount, setMovementAmount] = useState('')
   const [deleting, setDeleting] = useState<SavingsPot | null>(null)
@@ -104,6 +125,9 @@ export function GullakSection() {
   }, [load, ready])
 
   function openPotForm(pot: PotForm) {
+    const existing = pot && pot !== 'new' ? pot : null
+    setTargetSchedule(existing?.target_schedule ?? 'monthly')
+    setTargetDay(String(existing?.target_day ?? 5))
     setPotForm(pot)
     setFormError('')
     setSuccess('')
@@ -117,7 +141,9 @@ export function GullakSection() {
       name: String(values.get('name') ?? '').trim(),
       purpose: String(values.get('purpose')),
       target_amount: Number(values.get('target_amount')),
-      target_date: String(values.get('target_date') ?? '') || null,
+      target_schedule: targetSchedule,
+      target_date: targetSchedule === 'one_time' ? String(values.get('target_date') ?? '') || null : null,
+      target_day: targetSchedule === 'monthly' ? Number(targetDay) : null,
       notes: String(values.get('notes') ?? '').trim() || null,
     }
     setSaving(true)
@@ -207,6 +233,7 @@ export function GullakSection() {
     ? Number(movement.pot.current_balance) + (movement.type === 'deposit' ? Number(movementAmount || 0) : -Number(movementAmount || 0))
     : 0
   const summary = data?.summary
+  const schedulePreviewDate = targetSchedule === 'monthly' ? monthlyTargetDate(today, Number(targetDay)) : ''
 
   return <section className="gullak-section" ref={sectionRef} aria-labelledby="gullak-title">
     <header className="gullak-heading"><div><p className="eyebrow">YOUR MONEY, WITH PURPOSE</p><h2 id="gullak-title">Gullak <span aria-hidden="true">*</span></h2><p>Small savings, big peace of mind. Keep your plans on track.</p></div>{mayManage && <button type="button" className="button button-primary" onClick={() => openPotForm('new')}><Plus size={16} />Create a Gullak</button>}</header>
@@ -222,7 +249,8 @@ export function GullakSection() {
         {data.gullaks.map((pot) => <article className="gullak-card" key={pot.id}>
           <header><span className={pot.progress_percent >= 100 ? 'complete' : ''}>{Math.round(pot.progress_percent)}% saved</span>{mayManage && <div><button type="button" title={`Edit ${pot.name}`} aria-label={`Edit ${pot.name}`} onClick={() => openPotForm(pot)}><Pencil size={15} /></button><button type="button" title={`Delete ${pot.name}`} aria-label={`Delete ${pot.name}`} onClick={() => setDeleting(pot)}><Trash2 size={15} /></button></div>}</header>
           <GullakIllustration progress={pot.progress_percent} />
-          <h3>{pot.name}</h3><small>{purposeLabel(pot.purpose)}{pot.target_date ? ` · by ${displayDate(pot.target_date)}` : ''}</small>
+          <h3>{pot.name}</h3><small>{purposeLabel(pot.purpose)}</small>
+          <p className="gullak-card-schedule"><strong>{pot.target_schedule === 'monthly' ? `${ordinal(pot.target_day ?? 1)} of every month` : pot.target_date ? `By ${displayDate(pot.target_date)}` : 'No target date'}</strong>{pot.next_target_date && <span>Next due {displayDate(pot.next_target_date)}</span>}</p>
           <ProgressBar value={pot.progress_percent} label={`${pot.name} savings progress`} />
           <div className="gullak-card-values"><span><strong>{money(pot.current_balance, currency)}</strong><small>saved</small></span><span><strong>{money(pot.remaining_amount, currency)}</strong><small>left of {money(pot.target_amount, currency)}</small></span></div>
           <div className="gullak-card-actions">{mayManage && <><button type="button" className="button button-secondary" onClick={() => openMovement(pot, 'deposit')}><Plus size={14} />Add</button><button type="button" className="button button-secondary" disabled={Number(pot.current_balance) <= 0} onClick={() => openMovement(pot, 'withdrawal')}><Minus size={14} />Take out</button></>}<button type="button" className="gullak-history-button" onClick={() => void loadHistory(pot)}><History size={14} />History</button></div>
@@ -236,7 +264,8 @@ export function GullakSection() {
       <form className="compact-form gullak-form" onSubmit={savePot} key={editing?.id ?? 'new-gullak'}>
         <label className="field"><span>Gullak name</span><input name="name" required maxLength={120} defaultValue={editing?.name ?? ''} placeholder="Monthly salary" autoComplete="off" /></label>
         <div className="form-grid"><label className="field"><span>Purpose</span><select name="purpose" required defaultValue={editing?.purpose ?? 'salary'}>{PURPOSES.map((purpose) => <option key={purpose.value} value={purpose.value}>{purpose.label}</option>)}</select></label><label className="field"><span>Target amount</span><input name="target_amount" type="number" inputMode="decimal" min="0.01" max="999999999999.99" step="0.01" required defaultValue={editing?.target_amount ?? ''} placeholder="0.00" /></label></div>
-        <label className="field"><span>Target date (optional)</span><input name="target_date" type="date" defaultValue={dateOnly(editing?.target_date)} /></label>
+        <div className="field"><span>Target schedule</span><div className="gullak-schedule-toggle" role="group" aria-label="Target schedule"><button type="button" className={targetSchedule === 'monthly' ? 'selected' : ''} onClick={() => setTargetSchedule('monthly')}>Every month</button><button type="button" className={targetSchedule === 'one_time' ? 'selected' : ''} onClick={() => setTargetSchedule('one_time')}>One-time date</button></div></div>
+        {targetSchedule === 'monthly' ? <><label className="field"><span>Due day every month</span><select name="target_day" required value={targetDay} onChange={(event) => setTargetDay(event.target.value)}>{TARGET_DAYS.map((day) => <option key={day} value={day}>{ordinal(day)} of every month</option>)}</select></label><div className="gullak-schedule-preview"><span>{ordinal(Number(targetDay))} of every month</span><strong>Next due: {displayDate(schedulePreviewDate)}</strong><small>For shorter months, this moves to the month’s last day.</small></div></> : <label className="field"><span>Target date (optional)</span><input name="target_date" type="date" defaultValue={dateOnly(editing?.target_date)} /></label>}
         <label className="field"><span>Note (optional)</span><textarea name="notes" rows={3} maxLength={1000} defaultValue={editing?.notes ?? ''} placeholder="What are you saving this money for?" /></label>
         {formError && <p className="form-error">{formError}</p>}
         <div className="form-action-row"><button type="button" className="button button-secondary" disabled={saving} onClick={() => setPotForm(null)}>Cancel</button><button type="submit" className="button button-primary" disabled={saving}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Create Gullak'}</button></div>

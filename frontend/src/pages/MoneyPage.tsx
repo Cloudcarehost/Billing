@@ -1,4 +1,4 @@
-import { Banknote, BookOpenCheck, Calculator, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CirclePlus, CreditCard, HandCoins, Pencil, Plus, RefreshCw, Trash2, WalletCards, X } from 'lucide-react'
+import { Banknote, BookOpenCheck, Calculator, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CirclePlus, CreditCard, HandCoins, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, WalletCards, X } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -6,7 +6,7 @@ import { Modal, ConfirmDialog } from '../components/ui/Feedback'
 import { useAuth } from '../features/auth/AuthContext'
 import { can } from '../features/auth/permissions'
 import { api, errorMessage } from '../lib/api'
-import type { ApiEnvelope, DailyMoneyRegisterOverview, DailyMoneyRegisterRow, FinanceSummary, LedgerEntry } from '../types/api'
+import type { ApiEnvelope, DailyMoneyRegisterOverview, DailyMoneyRegisterRow, FinanceSummary, LedgerEntry, LedgerEntryFilterOptions, Paginated } from '../types/api'
 
 const money = (value: string | number | undefined, currency = 'INR') => new Intl.NumberFormat('en-IN', { style: 'currency', currency, maximumFractionDigits: 2 }).format(Number(value ?? 0))
 const iso = (date: Date) => {
@@ -139,8 +139,20 @@ export function MoneyPage() {
   const [editingCategory, setEditingCategory] = useState<string | null>(null)
   const [categoryDraft, setCategoryDraft] = useState('')
   const [entryPage, setEntryPage] = useState(1)
+  const [entryRows, setEntryRows] = useState<LedgerEntry[]>([])
+  const [entryMeta, setEntryMeta] = useState({ current_page: 1, last_page: 1, per_page: ENTRY_PAGE_SIZE, total: 0 })
+  const [entryOptions, setEntryOptions] = useState<LedgerEntryFilterOptions>({ categories: [], creators: [] })
+  const [entrySearchInput, setEntrySearchInput] = useState('')
+  const [entrySearch, setEntrySearch] = useState('')
+  const [entryCreator, setEntryCreator] = useState('')
+  const [entryPaymentMethod, setEntryPaymentMethod] = useState('')
+  const [entryCategory, setEntryCategory] = useState(linkedCategory)
+  const [entryLoading, setEntryLoading] = useState(false)
+  const [entryRefreshKey, setEntryRefreshKey] = useState(0)
   const [registerPage, setRegisterPage] = useState(1)
   const requestSeq = useRef(0)
+  const entryRequestSeq = useRef(0)
+  const entryOptionsRequestSeq = useRef(0)
   const mayManage = can(session, 'finance.manage')
   const currency = session?.hotel.currency_code ?? 'INR'
   const customRange = period === 'custom'
@@ -154,7 +166,7 @@ export function MoneyPage() {
     setError('')
     try {
       const [summary, dailyRegister] = await Promise.all([
-        api.get<ApiEnvelope<FinanceSummary>>(`/api/v1/finance/summary?${outletQuery}`),
+        api.get<ApiEnvelope<FinanceSummary>>(`/api/v1/finance/summary?${outletQuery}&include_entries=0`),
         api.get<ApiEnvelope<DailyMoneyRegisterOverview>>(`/api/v1/finance/daily-register?${outletQuery}`),
       ])
       if (seq !== requestSeq.current) return
@@ -162,7 +174,6 @@ export function MoneyPage() {
       setFrom(summary.data.data.period.from)
       setTo(summary.data.data.period.to)
       setRegisterData(dailyRegister.data.data)
-      setEntryPage(1)
       setRegisterPage(1)
     } catch (err) {
       if (seq !== requestSeq.current) return
@@ -172,6 +183,67 @@ export function MoneyPage() {
     }
   }, [outletQuery, query])
   useEffect(() => { const task = window.setTimeout(() => { void load() }, 0); return () => window.clearTimeout(task) }, [load])
+  useEffect(() => {
+    const task = window.setTimeout(() => {
+      setEntrySearch(entrySearchInput.trim())
+      setEntryPage(1)
+    }, 300)
+    return () => window.clearTimeout(task)
+  }, [entrySearchInput])
+  useEffect(() => {
+    const task = window.setTimeout(() => {
+      setEntryCategory(linkedCategory)
+      setEntryPage(1)
+    }, 0)
+    return () => window.clearTimeout(task)
+  }, [linkedCategory])
+
+  const loadEntries = useCallback(async () => {
+    if (!from || !to) return
+    const seq = ++entryRequestSeq.current
+    setEntryLoading(true)
+    try {
+      const response = await api.get<Paginated<LedgerEntry>>('/api/v1/finance/entries', { params: {
+        from,
+        to,
+        outlet_id: activeOutletId ?? undefined,
+        paginate: 1,
+        per_page: ENTRY_PAGE_SIZE,
+        page: entryPage,
+        search: entrySearch || undefined,
+        created_by: entryCreator || undefined,
+        payment_method: entryPaymentMethod || undefined,
+        category: entryCategory || undefined,
+      } })
+      if (seq !== entryRequestSeq.current) return
+      setEntryRows(response.data.data)
+      setEntryMeta(response.data.meta)
+      if (entryPage > response.data.meta.last_page) setEntryPage(Math.max(response.data.meta.last_page, 1))
+    } catch (err) {
+      if (seq !== entryRequestSeq.current) return
+      setError(errorMessage(err))
+    } finally {
+      if (seq === entryRequestSeq.current) setEntryLoading(false)
+    }
+  }, [activeOutletId, entryCategory, entryCreator, entryPage, entryPaymentMethod, entrySearch, from, to])
+
+  const loadEntryOptions = useCallback(async () => {
+    if (!from || !to) return
+    const seq = ++entryOptionsRequestSeq.current
+    try {
+      const response = await api.get<ApiEnvelope<LedgerEntryFilterOptions>>('/api/v1/finance/entry-filter-options', { params: {
+        from,
+        to,
+        outlet_id: activeOutletId ?? undefined,
+      } })
+      if (seq === entryOptionsRequestSeq.current) setEntryOptions(response.data.data)
+    } catch (err) {
+      if (seq === entryOptionsRequestSeq.current) setError(errorMessage(err))
+    }
+  }, [activeOutletId, from, to])
+
+  useEffect(() => { const task = window.setTimeout(() => { void loadEntries() }, 0); return () => window.clearTimeout(task) }, [entryRefreshKey, loadEntries])
+  useEffect(() => { const task = window.setTimeout(() => { void loadEntryOptions() }, 0); return () => window.clearTimeout(task) }, [entryRefreshKey, loadEntryOptions])
   useEffect(() => {
     const task = window.setTimeout(() => {
       setCustomCategories(readStoredCategories(session?.hotel.id))
@@ -239,6 +311,7 @@ export function MoneyPage() {
   function selectPeriod(next: string) {
     setPeriod(next)
     setSuccess('')
+    setEntryPage(1)
     if (next === 'custom') return
     const [nextFrom, nextTo] = rangeForPeriod(next, today)
     setFrom(nextFrom)
@@ -279,6 +352,8 @@ export function MoneyPage() {
       rememberCategory(payload.category)
       setEntryForm(null)
       setSuccess(entryType === 'income' ? 'Income saved.' : 'Expense saved.')
+      setEntryPage(1)
+      setEntryRefreshKey((current) => current + 1)
       await load()
     } catch (err) {
       setFormError(errorMessage(err))
@@ -324,6 +399,7 @@ export function MoneyPage() {
       await api.delete(`/api/v1/finance/entries/${deleting.id}`)
       setSuccess('Entry deleted.')
       setDeleting(null)
+      setEntryRefreshKey((current) => current + 1)
       await load()
     } catch (err) {
       setError(errorMessage(err))
@@ -333,15 +409,14 @@ export function MoneyPage() {
 
   const editingEntry = entryForm && entryForm !== 'new' ? entryForm : null
   const editingRegister = registerForm && registerForm !== 'new' ? registerForm : null
-  const focusCategory = linkedCategory.toLowerCase()
-  const entries = (data?.entries ?? []).filter((entry) => isLedger(entry) && (!focusCategory || entry.category.toLowerCase() === focusCategory))
-  const entryPages = Math.max(1, Math.ceil(entries.length / ENTRY_PAGE_SIZE))
-  const currentEntryPage = Math.min(entryPage, entryPages)
-  const pagedEntries = entries.slice((currentEntryPage - 1) * ENTRY_PAGE_SIZE, currentEntryPage * ENTRY_PAGE_SIZE)
-  const entryFrom = entries.length ? (currentEntryPage - 1) * ENTRY_PAGE_SIZE + 1 : 0
-  const entryTo = Math.min(currentEntryPage * ENTRY_PAGE_SIZE, entries.length)
+  const entries = entryRows
+  const entryPages = Math.max(1, entryMeta.last_page)
+  const currentEntryPage = Math.min(entryMeta.current_page, entryPages)
+  const entryFrom = entryMeta.total ? (currentEntryPage - 1) * entryMeta.per_page + 1 : 0
+  const entryTo = Math.min(currentEntryPage * entryMeta.per_page, entryMeta.total)
+  const entryFilterCount = [entrySearch, entryCreator, entryPaymentMethod, entryCategory].filter(Boolean).length
   const hiddenCategoryKeys = new Set(hiddenCategories.map((item) => item.toLowerCase()))
-  const whatForOptions = uniqueCategories(CATEGORIES, customCategories, entries.filter(isLedger).map((entry) => entry.category)).filter((item) => !hiddenCategoryKeys.has(item.toLowerCase()))
+  const whatForOptions = uniqueCategories(CATEGORIES, customCategories, entryOptions.categories).filter((item) => !hiddenCategoryKeys.has(item.toLowerCase()))
   const registerRows = registerData?.rows ?? []
   const registerPages = Math.max(1, Math.ceil(registerRows.length / REGISTER_PAGE_SIZE))
   const currentRegisterPage = Math.min(registerPage, registerPages)
@@ -350,16 +425,25 @@ export function MoneyPage() {
   const registerTo = Math.min(currentRegisterPage * REGISTER_PAGE_SIZE, registerRows.length)
   const calculation = registerData?.calculation
 
+  function clearEntryFilters() {
+    setEntrySearchInput('')
+    setEntrySearch('')
+    setEntryCreator('')
+    setEntryPaymentMethod('')
+    setEntryCategory('')
+    setEntryPage(1)
+  }
+
   return <div className="money-page">
     <Heading eyebrow="MONEY" title="Earnings and daily balances" text="Track billed net sales, expenses, and each outlet's verified cash and online closing balance." action={<div className="heading-actions">{mayManage && <button className="button button-primary" type="button" onClick={() => openEntry('new')}><CirclePlus size={16} />Add expense</button>}</div>} />
     <section className="report-filter-bar">
       <label className="field"><span>Period</span><select value={period} onChange={(event) => selectPeriod(event.target.value)} aria-label="Period"><option value="today">Today</option><option value="week">This week</option><option value="month">This month</option><option value="year">This year</option><option value="custom">Custom dates</option></select></label>
-      <label className="field"><span>From</span><input type="date" value={from} disabled={!customRange} readOnly={!customRange} onChange={(event) => { if (!customRange) return; setFrom(event.target.value) }} /></label>
-      <label className="field"><span>To</span><input type="date" value={to} disabled={!customRange} readOnly={!customRange} onChange={(event) => { if (!customRange) return; setTo(event.target.value) }} /></label>
-      <button className="button button-secondary" type="button" disabled={loading} onClick={() => void load()}><RefreshCw size={15} className={loading ? 'icon-spin' : ''} />{loading ? 'Refreshing…' : 'Refresh'}</button>
+      <label className="field"><span>From</span><input type="date" value={from} disabled={!customRange} readOnly={!customRange} onChange={(event) => { if (!customRange) return; setFrom(event.target.value); setEntryPage(1) }} /></label>
+      <label className="field"><span>To</span><input type="date" value={to} disabled={!customRange} readOnly={!customRange} onChange={(event) => { if (!customRange) return; setTo(event.target.value); setEntryPage(1) }} /></label>
+      <button className="button button-secondary" type="button" disabled={loading} onClick={() => { setEntryRefreshKey((current) => current + 1); void load() }}><RefreshCw size={15} className={loading ? 'icon-spin' : ''} />{loading ? 'Refreshing…' : 'Refresh'}</button>
     </section>
     <Notice error={error} success={success} />
-    {linkedCategory && <p className="reports-drilldown-note">Showing recorded entries for <strong>{linkedCategory}</strong>.</p>}
+    {linkedCategory && entryCategory.toLowerCase() === linkedCategory.toLowerCase() && <p className="reports-drilldown-note">Showing recorded entries for <strong>{linkedCategory}</strong>.</p>}
     {loading && (!data || !registerData) ? <section className="dashboard-metrics">{['one', 'two', 'three', 'four'].map((key) => <div key={key} className="loading-skeleton metric-skeleton" />)}</section> : data && registerData && <>
       <section className="dashboard-metrics money-register-kpis">
         <article className="dashboard-metric blue"><span><WalletCards size={18} /></span><small>Payments received</small><strong>{money(registerData.summary.collections, currency)}</strong><em>Cash and online collections, less refunds</em></article>
@@ -385,12 +469,19 @@ export function MoneyPage() {
       </section>
       {calculation && <section className="data-card daily-calculation-card"><div className="data-card-heading"><Calculator size={19} /><h2>{calculation.business_date === today ? "Today's" : 'Daily'} Calculation ({registerDate(calculation.business_date, today).replace(' (Today)', '')})</h2></div><div className="daily-calculation-flow"><span><small>Yesterday Total</small><strong>{money(calculation.yesterday_total, currency)}</strong></span><b>+</b><span className="positive-box"><small>Payments received</small><strong>{money(calculation.collections, currency)}</strong></span>{Number(calculation.other_income) !== 0 && <><b>+</b><span className="positive-box"><small>Other Income</small><strong>{money(calculation.other_income, currency)}</strong></span></>}<b>−</b><span className="negative-box"><small>Expenses</small><strong>{money(calculation.expenses, currency)}</strong></span><b>=</b><span className="expected-box"><small>Expected Total</small><strong>{money(calculation.expected_total, currency)}</strong></span><i /><span className="positive-box"><small>Actual Total</small><strong>{calculation.actual_total === null ? 'Not entered' : money(calculation.actual_total, currency)}</strong></span><span className={calculation.status === 'short' ? 'negative-box' : 'positive-box'}><small>Difference</small><strong>{calculation.difference === null ? '—' : money(calculation.difference, currency)}</strong></span><span className={`calculation-result ${calculation.status}`}>{calculation.status === 'matched' ? <><CircleCheck size={16} />Amounts Matched</> : calculation.status === 'not_entered' ? 'Awaiting daily entry' : calculation.status === 'partial' ? 'Waiting for the other balance' : calculation.status === 'short' ? 'Cash is short' : 'Extra balance found'}</span></div></section>}
       <section className="data-card money-entries">
-        <div className="data-card-heading"><HandCoins size={19} /><h2>Entries</h2><span>{entries.length ? `${entryFrom}–${entryTo} of ${entries.length}` : 0}</span></div>
-        <div className="data-list">{pagedEntries.map((entry) => <div className={`data-row money-entry-row${focusCategory && entry.category.toLowerCase() === focusCategory ? ' is-match' : ''}`} key={String(entry.id)}><div><strong>{entry.category}{firstName(entry.creator?.name) && <span className="money-entry-creator"> (by {firstName(entry.creator?.name)})</span>}</strong><small>{payOn(entry.occurred_on)} · {entryKind(entry)}{entry.comment ? ` · ${entry.comment}` : ''}</small></div>{entry.type === 'expense' && <span className={`money-entry-method ${entry.payment_method ?? 'unspecified'}`}>{entry.payment_method === 'cash' ? 'Cash' : entry.payment_method === 'upi' ? 'UPI' : 'Unspecified'}</span>}<b className={entry.type === 'income' ? 'positive' : 'negative'}>{entry.type === 'income' ? '+' : '−'}{money(entry.amount, currency)}</b>{mayManage && isLedger(entry) && <span className="row-actions"><button className="row-action" type="button" title="Edit entry" onClick={() => openEntry(entry)}><Pencil size={18} /></button><button className="row-action danger" type="button" title="Delete entry" onClick={() => setDeleting(entry)}><Trash2 size={18} /></button></span>}</div>)}{!entries.length && <p className="empty-row">No deducted or added entries in this period.</p>}</div>
-        {entries.length > ENTRY_PAGE_SIZE && <nav className="money-pager" aria-label="Entries pages">
-          <button type="button" className="button button-secondary" disabled={currentEntryPage <= 1} onClick={() => setEntryPage(currentEntryPage - 1)}><ChevronLeft size={16} />Prev</button>
+        <div className="data-card-heading"><HandCoins size={19} /><h2>Entries</h2>{entryFilterCount > 0 && <b className="money-filter-count">{entryFilterCount} filter{entryFilterCount === 1 ? '' : 's'}</b>}<span>{entryMeta.total ? `${entryFrom}–${entryTo} of ${entryMeta.total}` : 0}</span></div>
+        <div className="money-entry-filters">
+          <label className="field money-entry-search"><span>Search</span><div><Search size={16} /><input value={entrySearchInput} onChange={(event) => setEntrySearchInput(event.target.value)} placeholder="What for, comment, or name…" aria-label="Search entries by category, comment, or added-by name" />{entryLoading && <LoaderCircle size={16} className="icon-spin" aria-label="Searching entries" />}</div></label>
+          <label className="field"><span>Added by</span><select value={entryCreator} onChange={(event) => { setEntryCreator(event.target.value); setEntryPage(1) }}><option value="">All users</option>{entryOptions.creators.map((creator) => <option value={creator.id} key={creator.id}>{creator.name}</option>)}</select></label>
+          <label className="field"><span>Payment</span><select value={entryPaymentMethod} onChange={(event) => { setEntryPaymentMethod(event.target.value); setEntryPage(1) }}><option value="">All modes</option><option value="upi">UPI / Online</option><option value="cash">Cash</option><option value="unspecified">Unspecified</option></select></label>
+          <label className="field"><span>What for</span><select value={entryCategory} onChange={(event) => { setEntryCategory(event.target.value); setEntryPage(1) }}><option value="">All categories</option>{entryOptions.categories.map((option) => <option key={option} value={option}>{option}</option>)}</select></label>
+          <button className="button button-secondary money-clear-filters" type="button" disabled={entryFilterCount === 0 || entryLoading} onClick={clearEntryFilters}><X size={15} />Clear</button>
+        </div>
+        <div className={`data-list money-entry-results${entryLoading ? ' is-loading' : ''}`} aria-busy={entryLoading}>{entries.map((entry) => <div className="data-row money-entry-row" key={String(entry.id)}><div><strong>{entry.category}{firstName(entry.creator?.name) && <span className="money-entry-creator"> (by {firstName(entry.creator?.name)})</span>}</strong><small>{payOn(entry.occurred_on)} · {entryKind(entry)}{entry.comment ? ` · ${entry.comment}` : ''}</small></div>{entry.type === 'expense' && <span className={`money-entry-method ${entry.payment_method ?? 'unspecified'}`}>{entry.payment_method === 'cash' ? 'Cash' : entry.payment_method === 'upi' ? 'UPI' : 'Unspecified'}</span>}<b className={entry.type === 'income' ? 'positive' : 'negative'}>{entry.type === 'income' ? '+' : '−'}{money(entry.amount, currency)}</b>{mayManage && isLedger(entry) && <span className="row-actions"><button className="row-action" type="button" title="Edit entry" onClick={() => openEntry(entry)}><Pencil size={18} /></button><button className="row-action danger" type="button" title="Delete entry" onClick={() => setDeleting(entry)}><Trash2 size={18} /></button></span>}</div>)}{!entries.length && !entryLoading && <p className="empty-row">{entryFilterCount ? 'No entries match these filters.' : 'No entries were recorded in this period.'}</p>}</div>
+        {entryMeta.total > ENTRY_PAGE_SIZE && <nav className="money-pager" aria-label="Entries pages">
+          <button type="button" className="button button-secondary" disabled={entryLoading || currentEntryPage <= 1} onClick={() => setEntryPage(currentEntryPage - 1)}><ChevronLeft size={16} />Prev</button>
           <span>Page {currentEntryPage} of {entryPages}</span>
-          <button type="button" className="button button-secondary" disabled={currentEntryPage >= entryPages} onClick={() => setEntryPage(currentEntryPage + 1)}>Next<ChevronRight size={16} /></button>
+          <button type="button" className="button button-secondary" disabled={entryLoading || currentEntryPage >= entryPages} onClick={() => setEntryPage(currentEntryPage + 1)}>Next<ChevronRight size={16} /></button>
         </nav>}
       </section>
       <Suspense fallback={<section className="gullak-section" aria-label="Loading Gullak savings"><div className="gullak-loading"><div className="loading-skeleton" /><div className="loading-skeleton" /><div className="loading-skeleton" /></div></section>}><GullakSection /></Suspense>

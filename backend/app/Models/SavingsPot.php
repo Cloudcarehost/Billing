@@ -10,7 +10,7 @@ class SavingsPot extends Model
 {
     protected $fillable = [
         'hotel_id', 'outlet_id', 'name', 'purpose', 'target_amount', 'current_balance',
-        'target_date', 'notes', 'status', 'created_by', 'updated_by', 'archived_at',
+        'target_schedule', 'target_date', 'target_day', 'notes', 'status', 'created_by', 'updated_by', 'archived_at',
     ];
 
     protected function casts(): array
@@ -19,6 +19,7 @@ class SavingsPot extends Model
             'target_amount' => 'decimal:2',
             'current_balance' => 'decimal:2',
             'target_date' => 'date',
+            'target_day' => 'integer',
             'archived_at' => 'datetime',
         ];
     }

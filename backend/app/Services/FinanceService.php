@@ -29,7 +29,7 @@ class FinanceService
     }
 
     /** @return array<string, mixed> */
-    public function summary(Hotel $hotel, string $from, string $to, ?int $outletId = null): array
+    public function summary(Hotel $hotel, string $from, string $to, ?int $outletId = null, bool $includeEntries = true): array
     {
         $billed = Money::fromMinor(Money::toMinor(Invoice::query()
             ->where('hotel_id', $hotel->id)
@@ -38,22 +38,34 @@ class FinanceService
             ->whereBetween('business_date', [$from, $to.' 23:59:59'])
             ->sum('total_amount')));
 
-        $entries = LedgerEntry::query()
+        $entryQuery = LedgerEntry::query()
             ->where('hotel_id', $hotel->id)
             ->when($outletId, fn ($query, $id) => $query->where('outlet_id', $id))
-            ->whereBetween('occurred_on', [$from, $to.' 23:59:59'])
-            ->orderByDesc('occurred_on')
-            ->orderByDesc('id')
-            ->get();
+            ->whereBetween('occurred_on', [$from, $to.' 23:59:59']);
 
         $otherIncomeMinor = 0;
         $extraExpenseMinor = 0;
-        foreach ($entries as $entry) {
-            $minor = Money::toMinor($entry->amount);
-            if ($entry->type === 'income') {
-                $otherIncomeMinor += $minor;
-            } else {
-                $extraExpenseMinor += $minor;
+        if ($includeEntries) {
+            $entries = (clone $entryQuery)
+                ->orderByDesc('occurred_on')
+                ->orderByDesc('id')
+                ->get();
+            foreach ($entries as $entry) {
+                $minor = Money::toMinor($entry->amount);
+                if ($entry->type === 'income') {
+                    $otherIncomeMinor += $minor;
+                } else {
+                    $extraExpenseMinor += $minor;
+                }
+            }
+        } else {
+            $entries = collect();
+            foreach ((clone $entryQuery)->selectRaw('type, SUM(amount) as amount')->groupBy('type')->get() as $total) {
+                if ($total->type === 'income') {
+                    $otherIncomeMinor = Money::toMinor($total->amount);
+                } else {
+                    $extraExpenseMinor = Money::toMinor($total->amount);
+                }
             }
         }
 
@@ -73,7 +85,7 @@ class FinanceService
             'expenses' => $expenses,
             'remaining' => $remaining,
             'standing' => $standing,
-            'entries' => $this->movementEntries($entries, $standing, $from),
+            'entries' => $includeEntries ? $this->movementEntries($entries, $standing, $from) : [],
         ];
     }
 

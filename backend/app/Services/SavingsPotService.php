@@ -7,6 +7,8 @@ use App\Models\Outlet;
 use App\Models\SavingsPot;
 use App\Models\SavingsPotMovement;
 use App\Models\User;
+use App\Support\HotelDate;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -16,6 +18,7 @@ class SavingsPotService
 
     public function overview(Hotel $hotel, int $outletId, bool $includeArchived = false): array
     {
+        $businessDate = HotelDate::businessDate($hotel);
         $pots = SavingsPot::query()
             ->where('hotel_id', $hotel->id)
             ->where('outlet_id', $outletId)
@@ -23,7 +26,6 @@ class SavingsPotService
             ->with(['creator:id,name', 'updater:id,name'])
             ->withCount('movements')
             ->orderByRaw("CASE status WHEN 'active' THEN 0 WHEN 'completed' THEN 1 ELSE 2 END")
-            ->orderBy('target_date')
             ->orderBy('name')
             ->get();
 
@@ -31,6 +33,19 @@ class SavingsPotService
         $savedCents = $visible->sum(fn (SavingsPot $pot) => $this->cents($pot->current_balance));
         $goalCents = $visible->sum(fn (SavingsPot $pot) => $this->cents($pot->target_amount));
         $remainingCents = $visible->sum(fn (SavingsPot $pot) => max($this->cents($pot->target_amount) - $this->cents($pot->current_balance), 0));
+
+        $presented = $pots
+            ->map(fn (SavingsPot $pot) => $this->present($pot, $businessDate))
+            ->sortBy(function (array $pot) {
+                $statusRank = match ($pot['status']) {
+                    'active' => 0,
+                    'completed' => 1,
+                    default => 2,
+                };
+
+                return sprintf('%d|%s|%s', $statusRank, $pot['next_target_date'] ?? '9999-12-31', mb_strtolower($pot['name']));
+            })
+            ->values();
 
         return [
             'summary' => [
@@ -40,7 +55,7 @@ class SavingsPotService
                 'progress_percent' => $this->percentage($savedCents, $goalCents),
                 'active_count' => $visible->count(),
             ],
-            'gullaks' => $pots->map(fn (SavingsPot $pot) => $this->present($pot))->values(),
+            'gullaks' => $presented,
         ];
     }
 
@@ -49,6 +64,7 @@ class SavingsPotService
         return DB::transaction(function () use ($hotel, $outletId, $actor, $data) {
             Outlet::query()->where('hotel_id', $hotel->id)->lockForUpdate()->findOrFail($outletId);
             $this->ensureUniqueName($hotel->id, $outletId, $data['name']);
+            $data = $this->normalizeSchedule($data);
             $pot = SavingsPot::query()->create([
                 ...$data,
                 'name' => trim($data['name']),
@@ -64,6 +80,9 @@ class SavingsPotService
                 'name' => $pot->name,
                 'purpose' => $pot->purpose,
                 'target_amount' => $pot->target_amount,
+                'target_schedule' => $pot->target_schedule,
+                'target_date' => $pot->target_date?->toDateString(),
+                'target_day' => $pot->target_day,
             ]);
 
             return $this->load($pot);
@@ -84,13 +103,14 @@ class SavingsPotService
             if (array_key_exists('notes', $data)) {
                 $data['notes'] = $this->nullableTrim($data['notes']);
             }
-            $before = $pot->only(['name', 'purpose', 'target_amount', 'target_date', 'notes', 'status']);
+            $data = $this->normalizeSchedule($data, $pot);
+            $before = $pot->only(['name', 'purpose', 'target_amount', 'target_schedule', 'target_date', 'target_day', 'notes', 'status']);
             $targetCents = $this->cents($data['target_amount'] ?? $pot->target_amount);
             $data['status'] = $this->cents($pot->current_balance) >= $targetCents ? 'completed' : 'active';
             $pot->update([...$data, 'updated_by' => $actor->id]);
             $this->audit->record($pot, 'finance.gullak.updated', $actor, $hotel->id, $pot->outlet_id, [
                 'before' => $before,
-                'after' => $pot->fresh()->only(['name', 'purpose', 'target_amount', 'target_date', 'notes', 'status']),
+                'after' => $pot->fresh()->only(['name', 'purpose', 'target_amount', 'target_schedule', 'target_date', 'target_day', 'notes', 'status']),
             ]);
 
             return $this->load($pot);
@@ -175,13 +195,19 @@ class SavingsPotService
         });
     }
 
-    public function present(SavingsPot $pot): array
+    public function present(SavingsPot $pot, ?string $businessDate = null): array
     {
         $savedCents = $this->cents($pot->current_balance);
         $goalCents = $this->cents($pot->target_amount);
+        $businessDate ??= HotelDate::businessDate($pot->hotel()->firstOrFail());
+        $nextTargetDate = $this->nextTargetDate($pot, $businessDate);
 
         return [
-            ...$pot->only(['id', 'hotel_id', 'outlet_id', 'name', 'purpose', 'target_amount', 'current_balance', 'target_date', 'notes', 'status', 'archived_at', 'created_at', 'updated_at']),
+            ...$pot->only(['id', 'hotel_id', 'outlet_id', 'name', 'purpose', 'target_amount', 'current_balance', 'target_schedule', 'target_date', 'target_day', 'notes', 'status', 'archived_at', 'created_at', 'updated_at']),
+            'next_target_date' => $nextTargetDate,
+            'target_schedule_label' => $pot->target_schedule === 'monthly'
+                ? 'Due on the '.$this->ordinal((int) $pot->target_day).' of every month'
+                : ($nextTargetDate ? 'Due by '.$nextTargetDate : 'No target date'),
             'remaining_amount' => $this->money(max($goalCents - $savedCents, 0)),
             'progress_percent' => $this->percentage($savedCents, $goalCents),
             'movements_count' => (int) ($pot->movements_count ?? $pot->movements()->count()),
@@ -229,5 +255,59 @@ class SavingsPotService
         $value = $value === null ? null : trim($value);
 
         return filled($value) ? $value : null;
+    }
+
+    /** @param array<string, mixed> $data */
+    private function normalizeSchedule(array $data, ?SavingsPot $pot = null): array
+    {
+        $schedule = (string) ($data['target_schedule'] ?? $pot?->target_schedule ?? 'one_time');
+        if ($schedule === 'monthly') {
+            $day = array_key_exists('target_day', $data) ? $data['target_day'] : $pot?->target_day;
+            if (! is_numeric($day) || (int) $day < 1 || (int) $day > 31) {
+                throw ValidationException::withMessages([
+                    'target_day' => ['Choose a day from 1 to 31 for a monthly Gullak.'],
+                ]);
+            }
+            $data['target_schedule'] = 'monthly';
+            $data['target_day'] = (int) $day;
+            $data['target_date'] = null;
+
+            return $data;
+        }
+
+        $data['target_schedule'] = 'one_time';
+        $data['target_day'] = null;
+
+        return $data;
+    }
+
+    private function nextTargetDate(SavingsPot $pot, string $businessDate): ?string
+    {
+        if ($pot->target_schedule !== 'monthly') {
+            return $pot->target_date?->toDateString();
+        }
+
+        $today = CarbonImmutable::parse($businessDate)->startOfDay();
+        $day = min((int) $pot->target_day, $today->daysInMonth);
+        $candidate = $today->startOfMonth()->day($day);
+        if ($candidate->lt($today)) {
+            $nextMonth = $today->addMonthNoOverflow()->startOfMonth();
+            $candidate = $nextMonth->day(min((int) $pot->target_day, $nextMonth->daysInMonth));
+        }
+
+        return $candidate->toDateString();
+    }
+
+    private function ordinal(int $day): string
+    {
+        $suffix = match (true) {
+            $day % 100 >= 11 && $day % 100 <= 13 => 'th',
+            $day % 10 === 1 => 'st',
+            $day % 10 === 2 => 'nd',
+            $day % 10 === 3 => 'rd',
+            default => 'th',
+        };
+
+        return $day.$suffix;
     }
 }

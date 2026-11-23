@@ -25,7 +25,7 @@ class SavingsPotController extends ApiController
         $hotel = $request->attributes->get('currentHotel');
         $pot = $service->create($hotel, $this->outletId($request), $request->user(), $this->potData($request));
 
-        return $this->success($service->present($pot), 'Gullak created.', 201);
+        return $this->success($service->present($pot, HotelDate::businessDate($hotel)), 'Gullak created.', 201);
     }
 
     public function update(Request $request, int $gullak, SavingsPotService $service): JsonResponse
@@ -34,7 +34,7 @@ class SavingsPotController extends ApiController
         $pot = $this->pot($request, $gullak);
         $pot = $service->update($pot, $hotel, $request->user(), $this->potData($request, true));
 
-        return $this->success($service->present($pot), 'Gullak updated.');
+        return $this->success($service->present($pot, HotelDate::businessDate($hotel)), 'Gullak updated.');
     }
 
     public function destroy(Request $request, int $gullak, SavingsPotService $service): JsonResponse
@@ -75,7 +75,7 @@ class SavingsPotController extends ApiController
 
         return $this->success([
             'movement' => $movement,
-            'gullak' => $service->present($pot),
+            'gullak' => $service->present($pot, HotelDate::businessDate($hotel)),
         ], $data['type'] === 'deposit' ? 'Money added to Gullak.' : 'Money taken out of Gullak.', 201);
     }
 
@@ -85,7 +85,9 @@ class SavingsPotController extends ApiController
             'name' => [$updating ? 'sometimes' : 'required', 'string', 'max:120'],
             'purpose' => [$updating ? 'sometimes' : 'required', Rule::in(['salary', 'rent', 'emi', 'emergency', 'other'])],
             'target_amount' => [$updating ? 'sometimes' : 'required', 'numeric', 'gt:0', 'max:999999999999.99'],
+            'target_schedule' => ['sometimes', Rule::in(['one_time', 'monthly'])],
             'target_date' => ['nullable', 'date'],
+            'target_day' => ['nullable', 'integer', 'between:1,31'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
     }
