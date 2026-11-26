@@ -1,4 +1,4 @@
-import { Banknote, BookOpenCheck, Calculator, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CirclePlus, CreditCard, HandCoins, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, WalletCards, X } from 'lucide-react'
+import { ArrowLeftRight, Banknote, BookOpenCheck, Calculator, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CirclePlus, CreditCard, HandCoins, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, WalletCards, X } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -6,7 +6,7 @@ import { Modal, ConfirmDialog } from '../components/ui/Feedback'
 import { useAuth } from '../features/auth/AuthContext'
 import { can } from '../features/auth/permissions'
 import { api, errorMessage } from '../lib/api'
-import type { ApiEnvelope, DailyMoneyRegisterOverview, DailyMoneyRegisterRow, FinanceSummary, LedgerEntry, LedgerEntryFilterOptions, Paginated } from '../types/api'
+import type { ApiEnvelope, DailyMoneyRegisterOverview, DailyMoneyRegisterRow, FinanceSummary, LedgerEntry, LedgerEntryFilterOptions, MoneyBreakdown, MoneyTransfer, Paginated } from '../types/api'
 
 const money = (value: string | number | undefined, currency = 'INR') => new Intl.NumberFormat('en-IN', { style: 'currency', currency, maximumFractionDigits: 2 }).format(Number(value ?? 0))
 const iso = (date: Date) => {
@@ -105,8 +105,23 @@ function Notice({ error, success }: { error?: string; success?: string }) {
   return <>{error && <p className="form-error form-notice">{error}</p>}{success && <p className="form-success form-notice">{success}</p>}</>
 }
 
+function BreakdownCell({ value, currency, unclassifiedLabel = 'Unclassified' }: { value: MoneyBreakdown; currency: string; unclassifiedLabel?: string }) {
+  return <span className="money-breakdown"><small><i>Online</i>{money(value.online, currency)}</small><small><i>Cash</i>{money(value.cash, currency)}</small>{Number(value.unclassified) !== 0 && <small className="unclassified"><i>{unclassifiedLabel}</i>{money(value.unclassified, currency)}</small>}<strong><i>Total</i>{money(value.total, currency)}</strong></span>
+}
+
+function RegisterStatus({ row, currency }: { row: DailyMoneyRegisterRow; currency: string }) {
+  if (row.status === 'matched') return <span className="register-status matched"><CircleCheck size={13} />Matched</span>
+  if (row.status === 'short') return <span className="register-status short"><CircleAlert size={13} />Missing {money(Math.abs(Number(row.variance.total)), currency)}</span>
+  if (row.status === 'over') return <span className="register-status over"><CircleAlert size={13} />Extra {money(row.variance.total ?? 0, currency)}</span>
+  if (row.status === 'channel_mismatch') return <span className="register-status mismatch"><CircleAlert size={13} />Channel mismatch</span>
+  if (row.status === 'needs_classification') return <span className="register-status classify"><CircleAlert size={13} />Needs classification</span>
+  if (row.status === 'partial') return <span className="register-status pending">Partial count</span>
+  return <span className="register-status pending">Not entered</span>
+}
+
 type EntryForm = LedgerEntry | 'new' | null
 type RegisterForm = DailyMoneyRegisterRow | 'new' | null
+type TransferForm = MoneyTransfer | 'new' | null
 
 export function MoneyPage() {
   const { session, activeOutletId } = useAuth()
@@ -128,6 +143,10 @@ export function MoneyPage() {
   const [saving, setSaving] = useState(false)
   const [entryForm, setEntryForm] = useState<EntryForm>(null)
   const [registerForm, setRegisterForm] = useState<RegisterForm>(null)
+  const [transferForm, setTransferForm] = useState<TransferForm>(null)
+  const [deletingTransfer, setDeletingTransfer] = useState<MoneyTransfer | null>(null)
+  const [countedOnline, setCountedOnline] = useState('')
+  const [countedCash, setCountedCash] = useState('')
   const [deleting, setDeleting] = useState<LedgerEntry | null>(null)
   const [entryType, setEntryType] = useState<'expense' | 'income'>('expense')
   const [category, setCategory] = useState('Groceries')
@@ -333,6 +352,14 @@ export function MoneyPage() {
     setEntryForm(next)
   }
 
+  function openRegister(next: DailyMoneyRegisterRow) {
+    setCountedOnline(next.actual_online ?? '')
+    setCountedCash(next.actual_cash ?? '')
+    setRegisterForm(next)
+    setFormError('')
+    setSuccess('')
+  }
+
   async function saveEntry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const values = new FormData(event.currentTarget)
@@ -340,7 +367,7 @@ export function MoneyPage() {
       type: entryType,
       category: category.trim() || 'Other',
       amount: Number(values.get('amount')),
-      payment_method: entryType === 'expense' ? String(values.get('payment_method') || 'upi') : null,
+      payment_method: String(values.get('payment_method') || 'upi'),
       comment: String(values.get('comment') || '') || null,
       occurred_on: String(values.get('occurred_on')),
     }
@@ -392,6 +419,47 @@ export function MoneyPage() {
     }
   }
 
+  async function saveTransfer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!transferForm || saving) return
+    const values = new FormData(event.currentTarget)
+    const payload = {
+      business_date: String(values.get('business_date')),
+      direction: String(values.get('direction')),
+      amount: Number(values.get('amount')),
+      note: String(values.get('note') || '').trim() || null,
+    }
+    setSaving(true)
+    setFormError('')
+    try {
+      if (transferForm === 'new') await api.post('/api/v1/finance/transfers', payload)
+      else await api.patch(`/api/v1/finance/transfers/${transferForm.id}`, payload)
+      setTransferForm(null)
+      setSuccess('Cash/online transfer saved.')
+      await load()
+    } catch (err) {
+      setFormError(errorMessage(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function deleteTransfer() {
+    if (!deletingTransfer || saving) return
+    setSaving(true)
+    try {
+      await api.delete(`/api/v1/finance/transfers/${deletingTransfer.id}`)
+      setDeletingTransfer(null)
+      setSuccess('Transfer deleted.')
+      await load()
+    } catch (err) {
+      setDeletingTransfer(null)
+      setError(errorMessage(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function deleteEntry() {
     if (!deleting || !isLedger(deleting)) return
     setError('')
@@ -409,6 +477,12 @@ export function MoneyPage() {
 
   const editingEntry = entryForm && entryForm !== 'new' ? entryForm : null
   const editingRegister = registerForm && registerForm !== 'new' ? registerForm : null
+  const editingTransfer = transferForm && transferForm !== 'new' ? transferForm : null
+  const previewOnlineVariance = editingRegister && countedOnline !== '' ? Number(countedOnline) - Number(editingRegister.system_closing.online) : null
+  const previewCashVariance = editingRegister && countedCash !== '' ? Number(countedCash) - Number(editingRegister.system_closing.cash) : null
+  const previewTotalVariance = previewOnlineVariance !== null && previewCashVariance !== null
+    ? previewOnlineVariance + previewCashVariance - Number(editingRegister?.system_closing.unclassified ?? 0)
+    : null
   const entries = entryRows
   const entryPages = Math.max(1, entryMeta.last_page)
   const currentEntryPage = Math.min(entryMeta.current_page, entryPages)
@@ -452,22 +526,26 @@ export function MoneyPage() {
         <article className="dashboard-metric green"><span><Banknote size={18} /></span><small>Total Cash (In Hand)</small><strong>{registerData.summary.actual_cash === null ? 'Not entered' : money(registerData.summary.actual_cash, currency)}</strong><em>Latest verified cash balance</em></article>
       </section>
       <section className="data-card daily-register-card">
-        <div className="data-card-heading daily-register-heading"><BookOpenCheck size={20} /><div><h2>Daily Cash &amp; Online Register</h2><small>Track daily closing cash and online money, then verify it against the expected balance.</small></div>{mayManage && <button className="button button-primary" type="button" onClick={() => { const todayRow = registerRows.find((row) => row.business_date === today); setRegisterForm(todayRow ?? 'new'); setFormError(''); setSuccess('') }}><Plus size={16} />Add Daily Entry</button>}</div>
-        <div className="data-table"><table className="report-table daily-register-table"><thead><tr><th>Date</th><th>Yesterday Total<br />(A)</th><th>Payments received<br />(B)</th><th>Expenses<br />(C)</th><th>Expected Total<br />(A + B − C)</th><th>Actual Online</th><th>Actual Cash</th><th>Actual Total<br />(D)</th><th>Difference<br />(D − Expected)</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+        <div className="data-card-heading daily-register-heading"><BookOpenCheck size={20} /><div><h2>Daily Cash &amp; Online Register</h2><small>Compare system-calculated balances with the money actually counted at closing.</small></div>{mayManage && <div className="daily-register-actions"><button className="button button-secondary" type="button" onClick={() => { setTransferForm('new'); setFormError(''); setSuccess('') }}><ArrowLeftRight size={16} />Transfer money</button><button className="button button-primary" type="button" onClick={() => { const todayRow = registerRows.find((row) => row.business_date === today); if (todayRow) openRegister(todayRow) }}><Plus size={16} />Add Daily Entry</button></div>}</div>
+        <div className="data-table daily-register-desktop"><table className="report-table daily-register-table"><thead><tr><th>Date</th><th>Opening Balance</th><th>Received Today</th><th>Expenses Today</th><th>System Closing</th><th>Counted Closing</th><th>Variance</th><th>Status</th><th>Actions</th></tr></thead><tbody>
           {pagedRegisterRows.map((row) => <tr key={row.business_date} className={row.business_date === today ? 'register-today' : ''}>
             <td><strong>{registerDate(row.business_date, today)}</strong>{row.notes ? <small title={row.notes}>{row.notes}</small> : null}</td>
-            <td>{money(row.yesterday_total, currency)}</td><td>{money(row.collections, currency)}</td><td>{money(row.expenses, currency)}</td>
-            <td><strong>{money(row.expected_total, currency)}</strong>{Number(row.other_income) !== 0 && <small>Includes {money(row.other_income, currency)} other income</small>}</td>
-            <td>{row.actual_online === null ? '—' : money(row.actual_online, currency)}</td><td>{row.actual_cash === null ? '—' : money(row.actual_cash, currency)}</td><td><strong>{row.actual_total === null ? '—' : money(row.actual_total, currency)}</strong></td>
-            <td className={row.status === 'short' ? 'negative' : row.status === 'over' ? 'positive' : ''}>{row.difference === null ? '—' : money(row.difference, currency)}</td>
-            <td>{row.status === 'matched' ? <span className="register-status matched"><CircleCheck size={13} />Matched</span> : row.status === 'short' ? <span className="register-status short"><CircleAlert size={13} />Missing {money(Math.abs(Number(row.difference)), currency)}</span> : row.status === 'over' ? <span className="register-status over"><CircleAlert size={13} />Extra {money(row.difference ?? 0, currency)}</span> : row.status === 'partial' ? <span className="register-status pending">Partial</span> : <span className="register-status pending">Not entered</span>}</td>
-            <td>{mayManage && <button className="row-action register-edit" type="button" title={row.register_id ? `Edit ${registerDate(row.business_date, today)}` : `Add ${registerDate(row.business_date, today)}`} aria-label={row.register_id ? `Edit ${registerDate(row.business_date, today)}` : `Add ${registerDate(row.business_date, today)}`} onClick={() => { setRegisterForm(row); setFormError(''); setSuccess('') }}>{row.register_id ? <Pencil size={16} /> : <Plus size={16} />}</button>}</td>
+            <td><BreakdownCell value={row.opening} currency={currency} /></td>
+            <td><BreakdownCell value={row.received} currency={currency} />{Number(row.other_income) !== 0 && <small>+ {money(row.other_income, currency)} other income</small>}</td>
+            <td><BreakdownCell value={row.expenses_breakdown} currency={currency} /></td>
+            <td><BreakdownCell value={row.system_closing} currency={currency} />{(Number(row.transfers_breakdown.cash_to_online) !== 0 || Number(row.transfers_breakdown.online_to_cash) !== 0) && <small className="transfer-note">Includes internal transfer</small>}</td>
+            <td><span className="money-breakdown counted"><small><i>Online</i>{row.counted_closing.online === null ? '—' : money(row.counted_closing.online, currency)}</small><small><i>Cash</i>{row.counted_closing.cash === null ? '—' : money(row.counted_closing.cash, currency)}</small><strong><i>Total</i>{row.counted_closing.total === null ? '—' : money(row.counted_closing.total, currency)}</strong></span></td>
+            <td><span className="money-breakdown variance"><small className={Number(row.variance.online) < 0 ? 'negative' : Number(row.variance.online) > 0 ? 'positive' : ''}><i>Online</i>{row.variance.online === null ? '—' : money(row.variance.online, currency)}</small><small className={Number(row.variance.cash) < 0 ? 'negative' : Number(row.variance.cash) > 0 ? 'positive' : ''}><i>Cash</i>{row.variance.cash === null ? '—' : money(row.variance.cash, currency)}</small><strong className={Number(row.variance.total) < 0 ? 'negative' : Number(row.variance.total) > 0 ? 'positive' : ''}><i>Total</i>{row.variance.total === null ? '—' : money(row.variance.total, currency)}</strong></span></td>
+            <td><RegisterStatus row={row} currency={currency} /></td>
+            <td>{mayManage && <button className="row-action register-edit" type="button" title={row.register_id ? `Edit ${registerDate(row.business_date, today)}` : `Add ${registerDate(row.business_date, today)}`} aria-label={row.register_id ? `Edit ${registerDate(row.business_date, today)}` : `Add ${registerDate(row.business_date, today)}`} onClick={() => openRegister(row)}>{row.register_id ? <Pencil size={16} /> : <Plus size={16} />}</button>}</td>
           </tr>)}
-          {!pagedRegisterRows.length && <tr><td colSpan={11} className="empty-row">No dates are available for this period.</td></tr>}
+          {!pagedRegisterRows.length && <tr><td colSpan={9} className="empty-row">No dates are available for this period.</td></tr>}
         </tbody></table></div>
+        <div className="daily-register-mobile">{pagedRegisterRows.map((row) => <article className={row.business_date === today ? 'register-today' : ''} key={row.business_date}><header><div><strong>{registerDate(row.business_date, today)}</strong>{row.notes && <small>{row.notes}</small>}</div><RegisterStatus row={row} currency={currency} /></header><section><div><h4>Opening</h4><BreakdownCell value={row.opening} currency={currency} /></div><div><h4>Received today</h4><BreakdownCell value={row.received} currency={currency} /></div><div><h4>Expenses today</h4><BreakdownCell value={row.expenses_breakdown} currency={currency} /></div><div><h4>System closing</h4><BreakdownCell value={row.system_closing} currency={currency} /></div><div><h4>Counted closing</h4><span className="money-breakdown counted"><small><i>Online</i>{row.counted_closing.online === null ? '—' : money(row.counted_closing.online, currency)}</small><small><i>Cash</i>{row.counted_closing.cash === null ? '—' : money(row.counted_closing.cash, currency)}</small><strong><i>Total</i>{row.counted_closing.total === null ? '—' : money(row.counted_closing.total, currency)}</strong></span></div><div><h4>Variance</h4><span className="money-breakdown variance"><small><i>Online</i>{row.variance.online === null ? '—' : money(row.variance.online, currency)}</small><small><i>Cash</i>{row.variance.cash === null ? '—' : money(row.variance.cash, currency)}</small><strong><i>Total</i>{row.variance.total === null ? '—' : money(row.variance.total, currency)}</strong></span></div></section>{mayManage && <button className="button button-secondary" type="button" onClick={() => openRegister(row)}>{row.register_id ? <Pencil size={15} /> : <Plus size={15} />}{row.register_id ? 'Edit closing count' : 'Add closing count'}</button>}</article>)}</div>
         <nav className="money-pager daily-register-pager" aria-label="Daily register pages"><span>Showing {registerFrom}–{registerTo} of {registerRows.length} entries</span><div><button type="button" className="button button-secondary" disabled={currentRegisterPage <= 1} onClick={() => setRegisterPage(currentRegisterPage - 1)}><ChevronLeft size={16} />Prev</button><span>Page {currentRegisterPage} of {registerPages}</span><button type="button" className="button button-secondary" disabled={currentRegisterPage >= registerPages} onClick={() => setRegisterPage(currentRegisterPage + 1)}>Next<ChevronRight size={16} /></button></div></nav>
       </section>
-      {calculation && <section className="data-card daily-calculation-card"><div className="data-card-heading"><Calculator size={19} /><h2>{calculation.business_date === today ? "Today's" : 'Daily'} Calculation ({registerDate(calculation.business_date, today).replace(' (Today)', '')})</h2></div><div className="daily-calculation-flow"><span><small>Yesterday Total</small><strong>{money(calculation.yesterday_total, currency)}</strong></span><b>+</b><span className="positive-box"><small>Payments received</small><strong>{money(calculation.collections, currency)}</strong></span>{Number(calculation.other_income) !== 0 && <><b>+</b><span className="positive-box"><small>Other Income</small><strong>{money(calculation.other_income, currency)}</strong></span></>}<b>−</b><span className="negative-box"><small>Expenses</small><strong>{money(calculation.expenses, currency)}</strong></span><b>=</b><span className="expected-box"><small>Expected Total</small><strong>{money(calculation.expected_total, currency)}</strong></span><i /><span className="positive-box"><small>Actual Total</small><strong>{calculation.actual_total === null ? 'Not entered' : money(calculation.actual_total, currency)}</strong></span><span className={calculation.status === 'short' ? 'negative-box' : 'positive-box'}><small>Difference</small><strong>{calculation.difference === null ? '—' : money(calculation.difference, currency)}</strong></span><span className={`calculation-result ${calculation.status}`}>{calculation.status === 'matched' ? <><CircleCheck size={16} />Amounts Matched</> : calculation.status === 'not_entered' ? 'Awaiting daily entry' : calculation.status === 'partial' ? 'Waiting for the other balance' : calculation.status === 'short' ? 'Cash is short' : 'Extra balance found'}</span></div></section>}
+      {calculation && <section className="data-card daily-calculation-card"><div className="data-card-heading"><Calculator size={19} /><h2>{calculation.business_date === today ? "Today's" : 'Daily'} Reconciliation ({registerDate(calculation.business_date, today).replace(' (Today)', '')})</h2></div><div className="reconciliation-summary"><div><h4>System closing</h4><BreakdownCell value={calculation.system_closing} currency={currency} /></div><div><h4>Counted closing</h4><span className="money-breakdown counted"><small><i>Online</i>{calculation.counted_closing.online === null ? 'Not entered' : money(calculation.counted_closing.online, currency)}</small><small><i>Cash</i>{calculation.counted_closing.cash === null ? 'Not entered' : money(calculation.counted_closing.cash, currency)}</small><strong><i>Total</i>{calculation.counted_closing.total === null ? '—' : money(calculation.counted_closing.total, currency)}</strong></span></div><div><h4>Variance</h4><span className="money-breakdown variance"><small><i>Online</i>{calculation.variance.online === null ? '—' : money(calculation.variance.online, currency)}</small><small><i>Cash</i>{calculation.variance.cash === null ? '—' : money(calculation.variance.cash, currency)}</small><strong><i>Total</i>{calculation.variance.total === null ? '—' : money(calculation.variance.total, currency)}</strong></span></div><RegisterStatus row={calculation} currency={currency} /></div></section>}
+      {registerData.transfers.length > 0 && <section className="data-card money-transfer-history"><div className="data-card-heading"><ArrowLeftRight size={19} /><h2>Internal cash/online transfers</h2><span>{registerData.transfers.length}</span></div><div className="data-list">{registerData.transfers.map((transfer) => <div className="data-row" key={transfer.id}><div><strong>{transfer.direction === 'cash_to_online' ? 'Cash → Online' : 'Online → Cash'}{firstName(transfer.creator?.name) && <span className="money-entry-creator"> (by {firstName(transfer.creator?.name)})</span>}</strong><small>{payOn(transfer.business_date)}{transfer.note ? ` · ${transfer.note}` : ''}</small></div><b>{money(transfer.amount, currency)}</b>{mayManage && <span className="row-actions"><button type="button" className="row-action" title="Edit transfer" onClick={() => { setTransferForm(transfer); setFormError('') }}><Pencil size={17} /></button><button type="button" className="row-action danger" title="Delete transfer" onClick={() => setDeletingTransfer(transfer)}><Trash2 size={17} /></button></span>}</div>)}</div></section>}
       <section className="data-card money-entries">
         <div className="data-card-heading"><HandCoins size={19} /><h2>Entries</h2>{entryFilterCount > 0 && <b className="money-filter-count">{entryFilterCount} filter{entryFilterCount === 1 ? '' : 's'}</b>}<span>{entryMeta.total ? `${entryFrom}–${entryTo} of ${entryMeta.total}` : 0}</span></div>
         <div className="money-entry-filters">
@@ -477,7 +555,7 @@ export function MoneyPage() {
           <label className="field"><span>What for</span><select value={entryCategory} onChange={(event) => { setEntryCategory(event.target.value); setEntryPage(1) }}><option value="">All categories</option>{entryOptions.categories.map((option) => <option key={option} value={option}>{option}</option>)}</select></label>
           <button className="button button-secondary money-clear-filters" type="button" disabled={entryFilterCount === 0 || entryLoading} onClick={clearEntryFilters}><X size={15} />Clear</button>
         </div>
-        <div className={`data-list money-entry-results${entryLoading ? ' is-loading' : ''}`} aria-busy={entryLoading}>{entries.map((entry) => <div className="data-row money-entry-row" key={String(entry.id)}><div><strong>{entry.category}{firstName(entry.creator?.name) && <span className="money-entry-creator"> (by {firstName(entry.creator?.name)})</span>}</strong><small>{payOn(entry.occurred_on)} · {entryKind(entry)}{entry.comment ? ` · ${entry.comment}` : ''}</small></div>{entry.type === 'expense' && <span className={`money-entry-method ${entry.payment_method ?? 'unspecified'}`}>{entry.payment_method === 'cash' ? 'Cash' : entry.payment_method === 'upi' ? 'UPI' : 'Unspecified'}</span>}<b className={entry.type === 'income' ? 'positive' : 'negative'}>{entry.type === 'income' ? '+' : '−'}{money(entry.amount, currency)}</b>{mayManage && isLedger(entry) && <span className="row-actions"><button className="row-action" type="button" title="Edit entry" onClick={() => openEntry(entry)}><Pencil size={18} /></button><button className="row-action danger" type="button" title="Delete entry" onClick={() => setDeleting(entry)}><Trash2 size={18} /></button></span>}</div>)}{!entries.length && !entryLoading && <p className="empty-row">{entryFilterCount ? 'No entries match these filters.' : 'No entries were recorded in this period.'}</p>}</div>
+        <div className={`data-list money-entry-results${entryLoading ? ' is-loading' : ''}`} aria-busy={entryLoading}>{entries.map((entry) => <div className="data-row money-entry-row" key={String(entry.id)}><div><strong>{entry.category}{firstName(entry.creator?.name) && <span className="money-entry-creator"> (by {firstName(entry.creator?.name)})</span>}</strong><small>{payOn(entry.occurred_on)} · {entryKind(entry)}{entry.comment ? ` · ${entry.comment}` : ''}</small></div><span className={`money-entry-method ${entry.payment_method ?? 'unspecified'}`}>{entry.payment_method === 'cash' ? 'Cash' : entry.payment_method === 'upi' ? 'UPI' : 'Unspecified'}</span><b className={entry.type === 'income' ? 'positive' : 'negative'}>{entry.type === 'income' ? '+' : '−'}{money(entry.amount, currency)}</b>{mayManage && isLedger(entry) && <span className="row-actions"><button className="row-action" type="button" title="Edit entry" onClick={() => openEntry(entry)}><Pencil size={18} /></button><button className="row-action danger" type="button" title="Delete entry" onClick={() => setDeleting(entry)}><Trash2 size={18} /></button></span>}</div>)}{!entries.length && !entryLoading && <p className="empty-row">{entryFilterCount ? 'No entries match these filters.' : 'No entries were recorded in this period.'}</p>}</div>
         {entryMeta.total > ENTRY_PAGE_SIZE && <nav className="money-pager" aria-label="Entries pages">
           <button type="button" className="button button-secondary" disabled={entryLoading || currentEntryPage <= 1} onClick={() => setEntryPage(currentEntryPage - 1)}><ChevronLeft size={16} />Prev</button>
           <span>Page {currentEntryPage} of {entryPages}</span>
@@ -493,7 +571,7 @@ export function MoneyPage() {
           <button type="button" className={entryType === 'income' ? 'selected' : ''} onClick={() => setEntryType('income')}>Other income</button>
         </div>
         <label className="field money-amount-field"><span>Amount</span><input name="amount" type="number" inputMode="decimal" min="0.01" step="0.01" required autoComplete="off" enterKeyHint="next" defaultValue={editingEntry?.amount ?? ''} placeholder="0.00" /></label>
-        {entryType === 'expense' && <label className="field"><span>Payment mode</span><select name="payment_method" required defaultValue={editingEntry?.payment_method ?? 'upi'}><option value="upi">UPI / Online</option><option value="cash">Cash</option></select></label>}
+        <label className="field"><span>{entryType === 'income' ? 'Received via' : 'Paid via'}</span><select name="payment_method" required defaultValue={editingEntry?.payment_method ?? 'upi'}><option value="upi">UPI / Online</option><option value="cash">Cash</option></select></label>
         <div className="field"><span className="money-category-heading">What for<button type="button" onClick={() => { setManagingCategories((current) => !current); setEditingCategory(null) }}>{managingCategories ? 'Done' : 'Manage'}</button></span>
           <div className="money-chips" role="group" aria-label="What for">
             {whatForOptions.map((item) => editingCategory?.toLowerCase() === item.toLowerCase()
@@ -528,12 +606,13 @@ export function MoneyPage() {
         </div>
       </form>
     </Modal>
-    <Modal open={registerForm !== null} title={editingRegister?.register_id ? 'Edit daily balance' : 'Add daily balance'} description="Enter the verified closing balances. Sales, refunds, expenses, and the expected total are calculated automatically." onClose={() => !saving && setRegisterForm(null)}>
+    <Modal open={registerForm !== null} title={editingRegister?.register_id ? 'Edit counted closing balance' : 'Add counted closing balance'} description="Enter the money actually present at closing. The system balance and variance are calculated automatically." onClose={() => !saving && setRegisterForm(null)}>
       <form key={`${editingRegister?.business_date ?? 'new'}-${editingRegister?.register_id ?? 0}`} className="compact-form money-form daily-register-form" onSubmit={saveDailyRegister}>
         <label className="field"><span>Business date</span><input name="business_date" type="date" max={today} required defaultValue={editingRegister?.business_date ?? today} /></label>
+        {editingRegister && <section className="daily-count-preview"><div><h4>System closing</h4><BreakdownCell value={editingRegister.system_closing} currency={currency} /></div><div><h4>Live variance</h4><span className="money-breakdown variance"><small><i>Online</i>{previewOnlineVariance === null ? '—' : money(previewOnlineVariance, currency)}</small><small><i>Cash</i>{previewCashVariance === null ? '—' : money(previewCashVariance, currency)}</small><strong><i>Total</i>{previewTotalVariance === null ? '—' : money(previewTotalVariance, currency)}</strong></span></div></section>}
         <div className="form-grid">
-          <label className="field money-amount-field"><span>Actual online closing balance</span><input name="actual_online" type="number" inputMode="decimal" min="0" max="999999999999.99" step="0.01" defaultValue={editingRegister?.actual_online ?? ''} placeholder="Not counted yet" autoComplete="off" /></label>
-          <label className="field money-amount-field"><span>Actual cash in hand</span><input name="actual_cash" type="number" inputMode="decimal" min="0" max="999999999999.99" step="0.01" defaultValue={editingRegister?.actual_cash ?? ''} placeholder="Not counted yet" autoComplete="off" /></label>
+          <label className="field money-amount-field"><span>Counted online balance</span><input name="actual_online" type="number" inputMode="decimal" min="0" max="999999999999.99" step="0.01" value={countedOnline} onChange={(event) => setCountedOnline(event.target.value)} placeholder="Not counted yet" autoComplete="off" /></label>
+          <label className="field money-amount-field"><span>Counted cash in hand</span><input name="actual_cash" type="number" inputMode="decimal" min="0" max="999999999999.99" step="0.01" value={countedCash} onChange={(event) => setCountedCash(event.target.value)} placeholder="Not counted yet" autoComplete="off" /></label>
         </div>
         <small className="daily-register-hint">Enter at least one balance. You can add the other one later by editing this entry.</small>
         <label className="field"><span>Note (optional)</span><textarea name="notes" rows={3} maxLength={1000} defaultValue={editingRegister?.notes ?? ''} placeholder="Reason for any shortage, excess, or correction" /></label>
@@ -541,6 +620,17 @@ export function MoneyPage() {
         <div className="form-action-row"><button className="button button-primary button-touch" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save daily entry'}</button><button className="button button-secondary button-touch" type="button" disabled={saving} onClick={() => setRegisterForm(null)}>Close</button></div>
       </form>
     </Modal>
+    <Modal open={transferForm !== null} title={editingTransfer ? 'Edit internal transfer' : 'Transfer between cash and online'} description="Record money moved between cash and an online account. This changes the channel balances, not the overall total." onClose={() => !saving && setTransferForm(null)}>
+      <form key={editingTransfer?.id ?? 'new-transfer'} className="compact-form money-form money-transfer-form" onSubmit={saveTransfer}>
+        <label className="field"><span>Direction</span><select name="direction" required defaultValue={editingTransfer?.direction ?? 'cash_to_online'}><option value="cash_to_online">Cash → Online</option><option value="online_to_cash">Online → Cash</option></select></label>
+        <label className="field money-amount-field"><span>Amount</span><input name="amount" type="number" inputMode="decimal" min="0.01" max="999999999999.99" step="0.01" required defaultValue={editingTransfer?.amount ?? ''} placeholder="0.00" autoComplete="off" /></label>
+        <label className="field"><span>Business date</span><input name="business_date" type="date" max={today} required defaultValue={editingTransfer?.business_date?.slice(0, 10) ?? today} /></label>
+        <label className="field"><span>Note (optional)</span><textarea name="note" rows={3} maxLength={1000} defaultValue={editingTransfer?.note ?? ''} placeholder="For example: deposited cash into bank" /></label>
+        {formError && <p className="form-error form-notice">{formError}</p>}
+        <div className="form-action-row"><button className="button button-primary button-touch" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save transfer'}</button><button className="button button-secondary button-touch" type="button" disabled={saving} onClick={() => setTransferForm(null)}>Close</button></div>
+      </form>
+    </Modal>
     <ConfirmDialog open={Boolean(deleting)} title="Delete this entry?" text="This removes the recorded expense or other-income entry." confirmLabel="Delete entry" onClose={() => setDeleting(null)} onConfirm={() => void deleteEntry()} />
+    <ConfirmDialog open={Boolean(deletingTransfer)} title="Delete this transfer?" text="This removes the cash/online movement and recalculates affected daily balances." confirmLabel="Delete transfer" onClose={() => setDeletingTransfer(null)} onConfirm={() => void deleteTransfer()} />
   </div>
 }

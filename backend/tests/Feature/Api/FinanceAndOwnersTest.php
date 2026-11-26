@@ -90,7 +90,7 @@ class FinanceAndOwnersTest extends TestCase
                 'type' => 'expense', 'category' => 'Groceries', 'amount' => 200, 'occurred_on' => '2026-11-16',
             ])->assertCreated();
         $this->postJson('/api/v1/finance/entries', [
-            'type' => 'income', 'category' => 'Other', 'amount' => 50, 'occurred_on' => '2026-11-16',
+            'type' => 'income', 'payment_method' => 'cash', 'category' => 'Other', 'amount' => 50, 'occurred_on' => '2026-11-16',
         ])->assertCreated();
         $this->postJson('/api/v1/finance/daily-register', [
             'business_date' => '2026-11-15', 'actual_online' => 600, 'actual_cash' => 400,
@@ -112,7 +112,7 @@ class FinanceAndOwnersTest extends TestCase
             ->assertJsonPath('data.rows.0.expected_total', '1750.00')
             ->assertJsonPath('data.rows.0.actual_total', '1750.00')
             ->assertJsonPath('data.rows.0.difference', '0.00')
-            ->assertJsonPath('data.rows.0.status', 'matched');
+            ->assertJsonPath('data.rows.0.status', 'channel_mismatch');
 
         $this->putJson('/api/v1/finance/daily-register/'.$current->json('data.id'), [
             'actual_online' => 950,
@@ -263,6 +263,7 @@ class FinanceAndOwnersTest extends TestCase
         ])->assertCreated()->json('data');
         $this->asUser($owner)->postJson('/api/v1/finance/entries', [
             'type' => 'income',
+            'payment_method' => 'cash',
             'category' => 'Other',
             'amount' => 50,
             'comment' => 'Scrap sale',

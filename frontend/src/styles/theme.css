@@ -508,7 +508,8 @@ button, input, select, textarea { font: inherit; } button { cursor: pointer; } a
 .daily-register-heading > div { min-width: 0; }
 .daily-register-heading h2 { font-size: 14px; }
 .daily-register-heading small { display: block; margin-top: 2px; color: var(--color-muted); font-size: 10px; }
-.daily-register-heading .button { margin-left: auto; white-space: nowrap; }
+.daily-register-heading .button { white-space: nowrap; }
+.daily-register-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .daily-register-table { min-width: 1260px; }
 .daily-register-table th, .daily-register-table td { padding: 10px 9px; text-align: center; white-space: nowrap; }
 .daily-register-table th { font-size: 9px; line-height: 1.25; }
@@ -523,7 +524,18 @@ button, input, select, textarea { font: inherit; } button { cursor: pointer; } a
 .register-status.short { color: #c62828; background: var(--color-red-soft); }
 .register-status.over { color: #8a5a00; background: var(--color-amber-soft); }
 .register-status.pending { color: #697588; background: #eef2f5; }
+.register-status.mismatch { color: #1d5f9d; background: #e7f2ff; }
+.register-status.classify { color: #8a5a00; background: var(--color-amber-soft); }
 .register-edit { margin: auto; color: var(--color-primary); }
+.money-breakdown { display: inline-grid; grid-template-columns: repeat(2, minmax(64px, auto)); gap: 3px 8px; text-align: left; }
+.money-breakdown small, .money-breakdown strong { display: flex; justify-content: space-between; gap: 7px; font-size: 9px; font-style: normal; }
+.money-breakdown strong { grid-column: 1 / -1; padding-top: 3px; border-top: 1px solid var(--color-line); color: var(--color-ink); }
+.money-breakdown i { color: var(--color-muted); font-style: normal; font-weight: 600; }
+.money-breakdown .unclassified { grid-column: 1 / -1; color: #996300; }
+.money-breakdown .negative { color: #c62828; }
+.money-breakdown .positive { color: #08703e; }
+.daily-register-mobile { display: none; }
+.transfer-note { color: #1d5f9d !important; }
 .daily-register-pager > div { display: flex; align-items: center; gap: 8px; }
 .daily-calculation-card { margin-top: 17px; }
 .daily-calculation-flow { display: flex; align-items: stretch; gap: 11px; padding: 10px 16px 16px; overflow-x: auto; }
@@ -542,6 +554,15 @@ button, input, select, textarea { font: inherit; } button { cursor: pointer; } a
 .daily-calculation-flow .calculation-result.partial { color: #8a5a00; background: var(--color-amber-soft); }
 .daily-register-hint { display: block; margin: -6px 0 14px; color: var(--color-muted); font-size: 10px; }
 .daily-register-form .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.reconciliation-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: center; gap: 12px; padding: 14px 17px 17px; }
+.reconciliation-summary > div { min-height: 78px; padding: 10px; border: 1px solid var(--color-line); border-radius: 8px; background: #fbfcfd; }
+.reconciliation-summary h4, .daily-count-preview h4 { margin-bottom: 7px; font-size: 10px; }
+.daily-count-preview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px; border: 1px solid var(--color-line); border-radius: 8px; background: #f8fafb; }
+.daily-count-preview > div { min-width: 0; }
+.money-transfer-history { margin-top: 17px; }
+.money-transfer-history .data-card-heading > span { margin-left: auto; }
+.money-transfer-history .data-row > b { margin-left: auto; }
+.money-transfer-form select { min-height: 48px; }
 @media (max-width: 760px) {
   .money-page .heading-actions { width: 100%; }
   .money-page .heading-actions .button { flex: 1; min-height: 48px; font-size: 15px; }
@@ -557,10 +578,26 @@ button, input, select, textarea { font: inherit; } button { cursor: pointer; } a
   .money-entry-row > div { flex-basis: calc(100% - 90px); }
   .money-entry-method { order: 2; }
   .daily-register-heading { align-items: flex-start; flex-wrap: wrap; }
-  .daily-register-heading .button { width: 100%; margin-left: 0; }
+  .daily-register-actions { width: 100%; margin-left: 0; }
+  .daily-register-heading .button { flex: 1; width: auto; margin-left: 0; }
+  .daily-register-desktop { display: none; }
+  .daily-register-mobile { display: grid; gap: 10px; padding: 12px; }
+  .daily-register-mobile > article { display: grid; gap: 12px; padding: 13px; border: 1px solid var(--color-line); border-radius: 9px; background: white; }
+  .daily-register-mobile > article.register-today { border-color: #a8dabc; background: #f2fbf5; }
+  .daily-register-mobile article > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .daily-register-mobile article > header strong, .daily-register-mobile article > header small { display: block; }
+  .daily-register-mobile article > header small { margin-top: 3px; color: var(--color-muted); font-size: 9px; }
+  .daily-register-mobile article > section { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .daily-register-mobile article > section > div { min-width: 0; padding: 9px; border: 1px solid var(--color-line); border-radius: 7px; background: rgba(255,255,255,.76); }
+  .daily-register-mobile h4 { margin-bottom: 6px; font-size: 9px; }
+  .money-breakdown { width: 100%; grid-template-columns: 1fr; }
+  .money-breakdown strong, .money-breakdown .unclassified { grid-column: 1; }
   .daily-register-pager > div { width: 100%; }
   .daily-register-pager > div > span { white-space: nowrap; }
   .daily-register-form .form-grid { grid-template-columns: 1fr; }
+  .daily-count-preview, .reconciliation-summary { grid-template-columns: 1fr; }
+  .reconciliation-summary { padding-inline: 12px; }
+  .money-transfer-history .data-row { flex-wrap: wrap; }
   .daily-calculation-flow { padding-inline: 12px; }
 }
 

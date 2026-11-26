@@ -75,6 +75,7 @@ class BusinessReportsTest extends TestCase
         ])->assertCreated();
         $this->asUser($owner)->postJson('/api/v1/finance/entries', [
             'type' => 'income',
+            'payment_method' => 'cash',
             'category' => 'Other',
             'amount' => 50,
             'comment' => 'Scrap sale',

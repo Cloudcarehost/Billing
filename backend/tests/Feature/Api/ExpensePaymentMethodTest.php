@@ -30,7 +30,7 @@ class ExpensePaymentMethodTest extends TestCase
         $this->postJson('/api/v1/finance/entries', [
             'type' => 'income', 'payment_method' => 'cash', 'category' => 'Other',
             'amount' => 50, 'occurred_on' => '2026-11-22',
-        ])->assertCreated()->assertJsonPath('data.payment_method', null);
+        ])->assertCreated()->assertJsonPath('data.payment_method', 'cash');
         LedgerEntry::query()->create([
             'hotel_id' => $hotel->id, 'outlet_id' => $outlet->id, 'created_by' => $owner->id,
             'type' => 'expense', 'payment_method' => null, 'category' => 'Legacy',
@@ -109,7 +109,8 @@ class ExpensePaymentMethodTest extends TestCase
         $this->getJson('/api/v1/finance/entries?from=2026-11-23&to=2026-11-23&paginate=1&created_by='.$staff->id.'&payment_method=cash&category=Fuel')
             ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $fuel->id);
         $this->getJson('/api/v1/finance/entries?from=2026-11-23&to=2026-11-23&paginate=1&payment_method=unspecified')
-            ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $legacy->id);
+            ->assertOk()->assertJsonPath('meta.total', 2)
+            ->assertJsonFragment(['id' => $legacy->id]);
 
         $this->getJson('/api/v1/finance/entry-filter-options?from=2026-11-23&to=2026-11-23')
             ->assertOk()

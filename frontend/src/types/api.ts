@@ -19,8 +19,18 @@ export type SavingsPotSchedule = 'one_time' | 'monthly'
 export type SavingsPot = { id: number; hotel_id: number; outlet_id: number; name: string; purpose: SavingsPotPurpose; target_amount: string; current_balance: string; remaining_amount: string; progress_percent: number; target_schedule: SavingsPotSchedule; target_date?: string | null; target_day?: number | null; next_target_date?: string | null; target_schedule_label: string; notes?: string | null; status: SavingsPotStatus; archived_at?: string | null; movements_count: number; creator?: { id: number; name: string } | null; updater?: { id: number; name: string } | null; created_at: string; updated_at: string }
 export type SavingsPotOverview = { summary: { total_saved: string; total_goal: string; total_remaining: string; progress_percent: number; active_count: number }; gullaks: SavingsPot[] }
 export type SavingsPotMovement = { id: number; savings_pot_id: number; type: 'deposit' | 'withdrawal'; amount: string; balance_before: string; balance_after: string; account_type?: 'cash' | 'online' | 'savings_account' | 'other' | null; business_date: string; note?: string | null; creator?: { id: number; name: string } | null; created_at: string }
+export type MoneyBreakdown = { online: string; cash: string; unclassified: string; total: string }
+export type MoneyTransfer = { id: number; hotel_id: number; outlet_id: number; business_date: string; direction: 'cash_to_online' | 'online_to_cash'; amount: string; note?: string | null; creator?: { id: number; name: string } | null; updater?: { id: number; name: string } | null; created_at: string; updated_at: string }
 export type DailyMoneyRegisterRow = {
   business_date: string
+  opening: MoneyBreakdown
+  received: MoneyBreakdown
+  expenses_breakdown: MoneyBreakdown
+  other_income_breakdown: MoneyBreakdown
+  transfers_breakdown: { cash_to_online: string; online_to_cash: string }
+  system_closing: MoneyBreakdown
+  counted_closing: { online: string | null; cash: string | null; total: string | null }
+  variance: { online: string | null; cash: string | null; total: string | null }
   yesterday_total: string
   collections: string
   expenses: string
@@ -31,7 +41,7 @@ export type DailyMoneyRegisterRow = {
   actual_cash: string | null
   actual_total: string | null
   difference: string | null
-  status: 'not_entered' | 'partial' | 'matched' | 'short' | 'over'
+  status: 'not_entered' | 'partial' | 'matched' | 'short' | 'over' | 'channel_mismatch' | 'needs_classification'
   notes?: string | null
   created_by?: { id: number; name: string } | null
   updated_by?: { id: number; name: string } | null
@@ -39,9 +49,10 @@ export type DailyMoneyRegisterRow = {
 export type DailyMoneyRegisterOverview = {
   period: { from: string; to: string }
   outlet_id: number
-  summary: { collections: string; expenses: string; expense_methods: { cash: string; online: string; unspecified: string }; other_income: string; actual_online: string | null; actual_cash: string | null }
+  summary: { collections: string; collection_methods: { cash: string; online: string }; expenses: string; expense_methods: { cash: string; online: string; unspecified: string }; other_income: string; actual_online: string | null; actual_cash: string | null }
   calculation: DailyMoneyRegisterRow | null
   rows: DailyMoneyRegisterRow[]
+  transfers: MoneyTransfer[]
 }
 export type ComplaintStatus = 'open' | 'under_review' | 'resolved' | 'dismissed'
 export type ComplaintOptions = { statuses: string[]; reasons: string[]; responsibility_areas: string[]; outcomes: string[]; resolution_types: string[]; user_attributions: string[] }

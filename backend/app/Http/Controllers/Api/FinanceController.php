@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Models\DailyMoneyRegister;
 use App\Models\Hotel;
 use App\Models\LedgerEntry;
+use App\Models\MoneyTransfer;
 use App\Models\Outlet;
 use App\Models\StandingCost;
 use App\Models\User;
@@ -221,6 +222,72 @@ class FinanceController extends ApiController
         return $this->success($register->fresh()->load(['creator:id,name', 'updater:id,name']), 'Daily balance updated.');
     }
 
+    public function transfers(Request $request): JsonResponse
+    {
+        $hotel = $request->attributes->get('currentHotel');
+        [$from, $to] = array_values($this->range($request, $hotel));
+
+        return $this->success(MoneyTransfer::query()
+            ->where('hotel_id', $hotel->id)
+            ->where('outlet_id', $this->outletId($request))
+            ->whereBetween('business_date', [$from, $to.' 23:59:59'])
+            ->with(['creator:id,name', 'updater:id,name'])
+            ->orderByDesc('business_date')
+            ->orderByDesc('id')
+            ->get());
+    }
+
+    public function storeTransfer(Request $request, AuditService $audit): JsonResponse
+    {
+        $hotel = $request->attributes->get('currentHotel');
+        $outletId = $this->outletId($request);
+        $data = $this->transferData($request, $hotel);
+        $transfer = MoneyTransfer::query()->create([
+            ...$data,
+            'hotel_id' => $hotel->id,
+            'outlet_id' => $outletId,
+            'created_by' => $request->user()->id,
+            'updated_by' => $request->user()->id,
+        ]);
+        $audit->record($transfer, 'finance.transfer.created', $request->user(), $hotel->id, $outletId, $data);
+
+        return $this->success($transfer->load(['creator:id,name', 'updater:id,name']), 'Transfer saved.', 201);
+    }
+
+    public function updateTransfer(Request $request, int $transfer, AuditService $audit): JsonResponse
+    {
+        $hotel = $request->attributes->get('currentHotel');
+        $outletId = $this->outletId($request);
+        $transfer = MoneyTransfer::query()
+            ->where('hotel_id', $hotel->id)
+            ->where('outlet_id', $outletId)
+            ->findOrFail($transfer);
+        $before = $transfer->only(['business_date', 'direction', 'amount', 'note']);
+        $data = $this->transferData($request, $hotel, true);
+        $transfer->update([...$data, 'updated_by' => $request->user()->id]);
+        $audit->record($transfer, 'finance.transfer.updated', $request->user(), $hotel->id, $outletId, [
+            'before' => $before,
+            'after' => $transfer->fresh()->only(['business_date', 'direction', 'amount', 'note']),
+        ]);
+
+        return $this->success($transfer->fresh()->load(['creator:id,name', 'updater:id,name']), 'Transfer updated.');
+    }
+
+    public function destroyTransfer(Request $request, int $transfer, AuditService $audit): JsonResponse
+    {
+        $hotel = $request->attributes->get('currentHotel');
+        $outletId = $this->outletId($request);
+        $transfer = MoneyTransfer::query()
+            ->where('hotel_id', $hotel->id)
+            ->where('outlet_id', $outletId)
+            ->findOrFail($transfer);
+        $audit->record($transfer, 'finance.transfer.deleted', $request->user(), $hotel->id, $outletId, $transfer->only(['business_date', 'direction', 'amount', 'note']));
+        $id = $transfer->id;
+        $transfer->delete();
+
+        return $this->success(['id' => $id], 'Transfer deleted.');
+    }
+
     /** @return array{from: string, to: string} */
     private function range(Request $request, Hotel $hotel): array
     {
@@ -265,9 +332,9 @@ class FinanceController extends ApiController
             $query->whereRaw('LOWER(category) = ?', [mb_strtolower(trim((string) $filters['category']))]);
         }
         if (($filters['payment_method'] ?? null) === 'unspecified') {
-            $query->where('type', 'expense')->whereNull('payment_method');
+            $query->whereNull('payment_method');
         } elseif (! empty($filters['payment_method'])) {
-            $query->where('type', 'expense')->where('payment_method', $filters['payment_method']);
+            $query->where('payment_method', $filters['payment_method']);
         }
 
         return $query;
@@ -305,9 +372,12 @@ class FinanceController extends ApiController
             $data['comment'] = filled($data['comment']) ? trim((string) $data['comment']) : null;
         }
         $type = $data['type'] ?? $entry?->type;
-        if ($type === 'income') {
-            $data['payment_method'] = null;
-        } elseif (! $entry && ! isset($data['payment_method'])) {
+        if ($type === 'income' && ! $entry && empty($data['payment_method'])) {
+            throw ValidationException::withMessages([
+                'payment_method' => ['Choose Cash or UPI / Online for other income.'],
+            ]);
+        }
+        if ($type === 'expense' && ! $entry && ! isset($data['payment_method'])) {
             $data['payment_method'] = 'upi';
         } elseif ($entry?->type === 'income' && $type === 'expense' && ! isset($data['payment_method'])) {
             $data['payment_method'] = 'upi';
@@ -348,6 +418,22 @@ class FinanceController extends ApiController
         }
         if (array_key_exists('notes', $data)) {
             $data['notes'] = filled($data['notes']) ? trim((string) $data['notes']) : null;
+        }
+
+        return $data;
+    }
+
+    /** @return array{business_date?: string, direction?: string, amount?: float, note?: ?string} */
+    private function transferData(Request $request, Hotel $hotel, bool $updating = false): array
+    {
+        $data = $request->validate([
+            'business_date' => [$updating ? 'sometimes' : 'required', 'date', 'before_or_equal:'.HotelDate::businessDate($hotel)],
+            'direction' => [$updating ? 'sometimes' : 'required', Rule::in(['cash_to_online', 'online_to_cash'])],
+            'amount' => [$updating ? 'sometimes' : 'required', 'numeric', 'gt:0', 'max:999999999999.99'],
+            'note' => ['nullable', 'string', 'max:1000'],
+        ]);
+        if (array_key_exists('note', $data)) {
+            $data['note'] = filled($data['note']) ? trim((string) $data['note']) : null;
         }
 
         return $data;

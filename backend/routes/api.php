@@ -138,6 +138,10 @@ Route::prefix('v1')->group(function (): void {
         Route::get('finance/daily-register', [FinanceController::class, 'dailyRegister'])->middleware('permission:finance.view');
         Route::post('finance/daily-register', [FinanceController::class, 'storeDailyRegister'])->middleware('permission:finance.manage');
         Route::match(['put', 'patch'], 'finance/daily-register/{register}', [FinanceController::class, 'updateDailyRegister'])->middleware('permission:finance.manage');
+        Route::get('finance/transfers', [FinanceController::class, 'transfers'])->middleware('permission:finance.view');
+        Route::post('finance/transfers', [FinanceController::class, 'storeTransfer'])->middleware('permission:finance.manage');
+        Route::match(['put', 'patch'], 'finance/transfers/{transfer}', [FinanceController::class, 'updateTransfer'])->middleware('permission:finance.manage');
+        Route::delete('finance/transfers/{transfer}', [FinanceController::class, 'destroyTransfer'])->middleware('permission:finance.manage');
         Route::post('finance/entries', [FinanceController::class, 'storeEntry'])->middleware('permission:finance.manage');
         Route::match(['put', 'patch'], 'finance/entries/{entry}', [FinanceController::class, 'updateEntry'])->middleware('permission:finance.manage');
         Route::delete('finance/entries/{entry}', [FinanceController::class, 'destroyEntry'])->middleware('permission:finance.manage');
