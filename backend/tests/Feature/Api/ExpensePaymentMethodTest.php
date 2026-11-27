@@ -60,7 +60,14 @@ class ExpensePaymentMethodTest extends TestCase
             'payment_method' => 'cash',
         ]);
         $this->getJson('/api/v1/finance/summary?from=2026-11-22&to=2026-11-22')
-            ->assertOk()->assertJsonFragment([
+            ->assertOk()
+            ->assertJsonPath('data.owner_expenses.0.user_id', $owner->id)
+            ->assertJsonPath('data.owner_expenses.0.name', 'Asha Owner')
+            ->assertJsonPath('data.owner_expenses.0.online', '0.00')
+            ->assertJsonPath('data.owner_expenses.0.cash', '500.00')
+            ->assertJsonPath('data.owner_expenses.0.unclassified', '40.00')
+            ->assertJsonPath('data.owner_expenses.0.total', '540.00')
+            ->assertJsonFragment([
                 'id' => $online->json('data.id'),
                 'payment_method' => 'cash',
             ]);

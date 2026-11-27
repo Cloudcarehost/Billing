@@ -70,7 +70,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { status } = useRestaurantRealtime({
     outletIds: session?.outlets.map((outlet) => outlet.id) ?? [],
     onUpdate: (event) => {
-      if (event.type === 'bill_requested' || event.type === 'table_closed' || event.type === 'invoice_created' || event.type === 'connection_restored') {
+      const directBillOpened = event.type === 'session_opened'
+        && session?.outlets.some((outlet) => outlet.id === event.outlet_id && outlet.order_flow === 'direct_bill')
+      if (directBillOpened || event.type === 'bill_requested' || event.type === 'table_closed' || event.type === 'invoice_created' || event.type === 'connection_restored') {
         void loadPendingBills()
       }
       if (event.type !== 'outlet_flow_changed' || !event.outlet_id) return

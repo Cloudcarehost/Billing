@@ -52,7 +52,7 @@ class PublicTableStatusController extends ApiController
                 'subtotal' => $this->money($visibleItems->sum(fn ($item) => (float) $item->line_subtotal)),
                 'tax' => $this->money($visibleItems->sum(fn ($item) => (float) $item->tax_amount)),
                 'total' => $this->money($visibleItems->sum(fn ($item) => (float) $item->line_total)),
-                'bill_requested' => $session->status === 'pending_bill',
+                'bill_requested' => $table->outlet->order_flow !== 'direct_bill' && $session->status === 'pending_bill',
             ] : null,
             'menu' => $menu,
             'order_flow' => $table->outlet->order_flow,

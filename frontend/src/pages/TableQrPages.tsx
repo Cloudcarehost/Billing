@@ -113,7 +113,7 @@ export function CustomerTableStatusPage() {
   return <main className="customer-status-page"><section className="customer-status-card">
     <header className="customer-brand"><div><p className="eyebrow">LIVE TABLE STATUS</p><h1>{status?.hotel_name ?? 'Restaurant'}</h1><p>{status?.outlet_name}</p></div><div className="customer-table-name"><small>Your table</small><strong>{status?.table_name}</strong></div></header>
     {offline && <div className="customer-offline"><WifiOff size={16} />Offline — showing the last received status</div>}
-    {status?.active_order?.bill_requested && <div className="customer-bill-requested"><CheckCircle2 size={18} />Bill requested. The counter is preparing it.</div>}
+    {!skipKitchen && status?.active_order?.bill_requested && <div className="customer-bill-requested"><CheckCircle2 size={18} />Bill requested. The counter is preparing it.</div>}
     {status?.active_order ? <>
       <section className="customer-items"><h2>Your order</h2>{status.active_order.items.map((item, index) => <div className={`customer-item ${!skipKitchen && item.status === 'ready' ? 'is-ready' : ''}`} key={`${item.name}-${item.unit_price ?? ''}-${index}`}>
         <div className="customer-item-copy"><strong>{Number(item.quantity)} × {item.name}</strong><span className="customer-item-meta">{item.unit_price ? `${money(item.unit_price)} each` : 'Ordered'}{!skipKitchen ? ` · ${statusLabel[item.status] ?? item.status}` : ''}</span>{!skipKitchen && item.status === 'ready' && <em className="customer-ready-call-note">Order is ready. If nobody has come to you, call waiter.</em>}</div>

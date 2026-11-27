@@ -144,7 +144,7 @@ export function applyTableEvent(tables: DiningTable[], event: RestaurantEvent): 
       dining_table_id: typeof data.primary_table_id === 'number' ? data.primary_table_id : (tableId ?? event.session_id),
       waiter_id: event.waiter_id ?? null,
       guest_count: typeof data.guest_count === 'number' ? data.guest_count : 1,
-      status: 'occupied',
+      status: data.session_status === 'pending_bill' ? 'pending_bill' : 'occupied',
       subtotal: '0.00',
       tax_amount: '0.00',
       total_amount: typeof data.current_total === 'string' ? data.current_total : '0.00',

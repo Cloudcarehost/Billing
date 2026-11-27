@@ -27,7 +27,10 @@ class LiveBoardTest extends TestCase
         $curry = Product::query()->create(['hotel_id' => $hotel->id, 'kitchen_station_id' => $station->id, 'fulfillment_mode' => 'kitchen', 'name' => 'Curry', 'serving_size' => '250 g', 'selling_price' => 100, 'track_inventory' => false]);
         $dal = Product::query()->create(['hotel_id' => $hotel->id, 'kitchen_station_id' => $station->id, 'fulfillment_mode' => 'kitchen', 'name' => 'Dal', 'selling_price' => 80, 'track_inventory' => false]);
         $table = DiningTable::query()->create(['outlet_id' => $outlet->id, 'name' => 'Table 2', 'code' => 'T2', 'capacity' => 4]);
-        $sessionId = $this->actingAs($owner, 'web')->postJson("/api/v1/tables/{$table->id}/sessions")->json('data.id');
+        $sessionId = $this->actingAs($owner, 'web')->postJson("/api/v1/tables/{$table->id}/sessions")
+            ->assertCreated()
+            ->assertJsonPath('data.status', 'pending_bill')
+            ->json('data.id');
         $this->actingAs($owner, 'web')->withHeader('Idempotency-Key', 'live-mixed')->postJson("/api/v1/dining-sessions/{$sessionId}/orders", ['items' => [
             ['product_id' => $water->id, 'quantity' => 1],
             ['product_id' => $curry->id, 'quantity' => 1],
@@ -96,7 +99,6 @@ class LiveBoardTest extends TestCase
         $this->actingAs($owner, 'web')->postJson("/api/v1/orders/{$order->id}/track-done")->assertOk();
         $this->actingAs($owner, 'web')->getJson("/api/v1/live-board?outlet_id={$outlet->id}")->assertOk()->assertJsonCount(1, 'data.done');
 
-        $this->actingAs($owner, 'web')->postJson("/api/v1/dining-sessions/{$sessionId}/request-bill")->assertOk();
         $invoiceId = $this->actingAs($owner, 'web')->postJson("/api/v1/dining-sessions/{$sessionId}/invoice")->assertCreated()->json('data.id');
         $this->actingAs($owner, 'web')->withHeader('Idempotency-Key', 'live-pay')->postJson("/api/v1/invoices/{$invoiceId}/payments", ['method' => 'cash', 'amount' => 10])->assertOk();
 

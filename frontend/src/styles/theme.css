@@ -446,6 +446,24 @@ button, input, select, textarea { font: inherit; } button { cursor: pointer; } a
 .waiter-table.new-parcel-table strong { display: block; }
 .dashboard-metric.red > span { color: var(--color-red); background: #fdecec; }
 .money-entries { margin-top: 17px; }
+.owner-expense-section { margin-top: 17px; }
+.owner-expense-heading { display: flex; align-items: center; gap: 9px; margin-bottom: 11px; }
+.owner-expense-heading > svg { color: var(--color-primary); }
+.owner-expense-heading h2 { font-size: 14px; }
+.owner-expense-heading p { margin-top: 2px; color: var(--color-muted); font-size: 9px; }
+.owner-expense-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.owner-expense-card { min-width: 0; padding: 15px; border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-card); }
+.owner-expense-card header { display: flex; align-items: center; gap: 9px; }
+.owner-expense-card header > span { display: grid; flex: 0 0 auto; place-items: center; width: 38px; height: 38px; border-radius: 11px; color: var(--color-primary); background: var(--color-primary-soft); font-size: 11px; font-weight: 900; }
+.owner-expense-card header small, .owner-expense-total small { display: block; color: var(--color-muted); font-size: 8px; font-weight: 700; text-transform: uppercase; }
+.owner-expense-card h3 { margin-top: 2px; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.owner-expense-total { margin: 14px 0 10px; }
+.owner-expense-total strong { display: block; margin-top: 2px; font-size: 20px; }
+.owner-expense-card dl { display: grid; gap: 6px; padding-top: 9px; border-top: 1px solid var(--color-line); }
+.owner-expense-card dl > div { display: flex; justify-content: space-between; gap: 8px; color: var(--color-muted); font-size: 9px; }
+.owner-expense-card dd { color: var(--color-text); font-weight: 800; }
+.owner-expense-card dl .unclassified, .owner-expense-card dl .unclassified dd { color: #996300; }
+@media (max-width: 1100px) { .owner-expense-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .money-entry-row { align-items: flex-start; }
 .money-entry-row > div { flex: 1; }
 .money-entry-row b { margin-left: auto; font-size: 13px; white-space: nowrap; }
@@ -510,15 +528,34 @@ button, input, select, textarea { font: inherit; } button { cursor: pointer; } a
 .daily-register-heading small { display: block; margin-top: 2px; color: var(--color-muted); font-size: 10px; }
 .daily-register-heading .button { white-space: nowrap; }
 .daily-register-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.daily-register-table { min-width: 1260px; }
-.daily-register-table th, .daily-register-table td { padding: 10px 9px; text-align: center; white-space: nowrap; }
-.daily-register-table th { font-size: 9px; line-height: 1.25; }
-.daily-register-table td { font-size: 10px; }
-.daily-register-table th:first-child, .daily-register-table td:first-child { min-width: 150px; text-align: left; }
-.daily-register-table td > small { display: block; max-width: 170px; margin-top: 2px; overflow: hidden; color: var(--color-muted); font-size: 8px; font-weight: 600; text-overflow: ellipsis; }
-.daily-register-table tr.register-today { background: #e9faed; }
-.daily-register-table tr.register-today td { border-color: #cdeed5; }
-.daily-register-table tr.register-today td:first-child strong { color: var(--color-primary); }
+.daily-register-table { min-width: 1360px; border-collapse: separate; border-spacing: 0; }
+.daily-register-table th, .daily-register-table td { padding: 9px 8px; text-align: center; white-space: nowrap; }
+.daily-register-table th { border-right: 1px solid #dfe6ec; font-size: 9px; line-height: 1.25; }
+.daily-register-table td { border-right: 1px solid #edf1f4; font-size: 10px; }
+.daily-register-table th:last-child, .daily-register-table td:last-child { border-right: 0; }
+.daily-register-table .register-date-head, .daily-register-table .register-date-cell { position: sticky; left: 0; min-width: 155px; text-align: left; }
+.daily-register-table .register-date-head { z-index: 4; background: #f7f9fb; }
+.daily-register-table .register-date-cell { z-index: 2; background: white; }
+.daily-register-table .register-date-cell > small { display: block; max-width: 145px; margin-top: 3px; overflow: hidden; color: var(--color-muted); font-size: 8px; font-weight: 600; text-overflow: ellipsis; }
+.daily-register-table .register-group-head th { min-width: 82px; padding-block: 11px; color: #334155; letter-spacing: .18px; }
+.daily-register-table .register-group-head .opening { color: #185e92; background: #e3f2ff; }
+.daily-register-table .register-group-head .received { color: #176b36; background: #e1f6e7; }
+.daily-register-table .register-group-head .expenses { color: #9a4c14; background: #fff0e3; }
+.daily-register-table .register-group-head .system { color: #644398; background: #f1e9fb; }
+.daily-register-table .register-group-head .counted { color: #185e92; background: #e3f2ff; }
+.daily-register-table .register-group-head .variance { color: #8a6400; background: #fff5d6; }
+.daily-register-table .register-channel-head th { padding-block: 7px; color: #526075; background: #f8fafc; font-size: 8px; }
+.daily-register-table .register-channel-head th:nth-child(odd), .daily-register-table .register-value-row td:nth-child(2n+2), .daily-register-table .register-total-row td { border-left: 1px solid #d8e0e7; }
+.daily-register-table .register-value-row td { padding-top: 11px; padding-bottom: 5px; border-bottom: 0; color: #38475a; }
+.daily-register-table .register-total-row td { padding-top: 3px; padding-bottom: 11px; border-bottom: 1px solid var(--color-line); }
+.daily-register-table .register-group-total > span { display: inline-flex; align-items: baseline; gap: 4px; color: var(--color-muted); font-size: 9px; }
+.daily-register-table .register-group-total strong { color: var(--color-ink); font-size: 11px; }
+.daily-register-table .register-group-total > small { display: block; max-width: 160px; margin: 3px auto 0; overflow: hidden; color: var(--color-muted); font-size: 8px; font-weight: 600; text-overflow: ellipsis; }
+.daily-register-table .register-unclassified { color: #996300 !important; }
+.daily-register-table .register-status-cell, .daily-register-table .register-action-cell { border-bottom: 1px solid var(--color-line); }
+.daily-register-table tr.register-today td { border-color: #cdeed5; background: #e9faed; }
+.daily-register-table tr.register-today .register-date-cell { color: var(--color-primary); background: #e9faed; }
+.daily-register-table tr.register-today .register-group-total strong { color: #063f27; }
 .register-status { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 24px; padding: 3px 8px; border-radius: 999px; font-size: 9px; font-weight: 800; }
 .register-status.matched { color: #08703e; background: #ddf8e5; }
 .register-status.short { color: #c62828; background: var(--color-red-soft); }
@@ -577,6 +614,7 @@ button, input, select, textarea { font: inherit; } button { cursor: pointer; } a
   .money-entry-row { flex-wrap: wrap; }
   .money-entry-row > div { flex-basis: calc(100% - 90px); }
   .money-entry-method { order: 2; }
+  .owner-expense-grid { grid-template-columns: 1fr; }
   .daily-register-heading { align-items: flex-start; flex-wrap: wrap; }
   .daily-register-actions { width: 100%; margin-left: 0; }
   .daily-register-heading .button { flex: 1; width: auto; margin-left: 0; }

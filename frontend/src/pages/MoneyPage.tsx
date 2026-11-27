@@ -1,5 +1,5 @@
-import { ArrowLeftRight, Banknote, BookOpenCheck, Calculator, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CirclePlus, CreditCard, HandCoins, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, WalletCards, X } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { ArrowLeftRight, Banknote, BookOpenCheck, Calculator, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CirclePlus, CreditCard, HandCoins, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, UsersRound, WalletCards, X } from 'lucide-react'
+import { Fragment, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Modal, ConfirmDialog } from '../components/ui/Feedback'
@@ -44,6 +44,7 @@ const entryKind = (entry: LedgerEntry) => {
   return entry.type === 'income' ? 'Income' : 'Expense'
 }
 const firstName = (name?: string | null) => name?.trim().split(/\s+/)[0] ?? ''
+const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'O'
 const isLedger = (entry: LedgerEntry) => entry.editable === true && typeof entry.id === 'number'
 const CATEGORIES = ['Groceries', 'Construction', 'Rent', 'Electricity', 'Other']
 const ENTRY_PAGE_SIZE = 5
@@ -107,6 +108,18 @@ function Notice({ error, success }: { error?: string; success?: string }) {
 
 function BreakdownCell({ value, currency, unclassifiedLabel = 'Unclassified' }: { value: MoneyBreakdown; currency: string; unclassifiedLabel?: string }) {
   return <span className="money-breakdown"><small><i>Online</i>{money(value.online, currency)}</small><small><i>Cash</i>{money(value.cash, currency)}</small>{Number(value.unclassified) !== 0 && <small className="unclassified"><i>{unclassifiedLabel}</i>{money(value.unclassified, currency)}</small>}<strong><i>Total</i>{money(value.total, currency)}</strong></span>
+}
+
+type RegisterPairValue = { online: string | null; cash: string | null; total: string | null; unclassified?: string }
+const registerAmount = (value: string | null, currency: string) => value === null ? '—' : money(value, currency)
+const amountTone = (value: string | null) => value === null || Number(value) === 0 ? '' : Number(value) < 0 ? 'negative' : 'positive'
+
+function RegisterValueCells({ value, currency, variance = false }: { value: RegisterPairValue; currency: string; variance?: boolean }) {
+  return <><td className={variance ? amountTone(value.online) : ''}>{registerAmount(value.online, currency)}</td><td className={variance ? amountTone(value.cash) : ''}>{registerAmount(value.cash, currency)}</td></>
+}
+
+function RegisterTotalCell({ value, currency, note, variance = false }: { value: RegisterPairValue; currency: string; note?: ReactNode; variance?: boolean }) {
+  return <td colSpan={2} className="register-group-total"><span>Total <strong className={variance ? amountTone(value.total) : ''}>{registerAmount(value.total, currency)}</strong></span>{Number(value.unclassified ?? 0) !== 0 && <small className="register-unclassified">Unclassified {money(value.unclassified, currency)}</small>}{note}</td>
 }
 
 function RegisterStatus({ row, currency }: { row: DailyMoneyRegisterRow; currency: string }) {
@@ -527,19 +540,29 @@ export function MoneyPage() {
       </section>
       <section className="data-card daily-register-card">
         <div className="data-card-heading daily-register-heading"><BookOpenCheck size={20} /><div><h2>Daily Cash &amp; Online Register</h2><small>Compare system-calculated balances with the money actually counted at closing.</small></div>{mayManage && <div className="daily-register-actions"><button className="button button-secondary" type="button" onClick={() => { setTransferForm('new'); setFormError(''); setSuccess('') }}><ArrowLeftRight size={16} />Transfer money</button><button className="button button-primary" type="button" onClick={() => { const todayRow = registerRows.find((row) => row.business_date === today); if (todayRow) openRegister(todayRow) }}><Plus size={16} />Add Daily Entry</button></div>}</div>
-        <div className="data-table daily-register-desktop"><table className="report-table daily-register-table"><thead><tr><th>Date</th><th>Opening Balance</th><th>Received Today</th><th>Expenses Today</th><th>System Closing</th><th>Counted Closing</th><th>Variance</th><th>Status</th><th>Actions</th></tr></thead><tbody>
-          {pagedRegisterRows.map((row) => <tr key={row.business_date} className={row.business_date === today ? 'register-today' : ''}>
-            <td><strong>{registerDate(row.business_date, today)}</strong>{row.notes ? <small title={row.notes}>{row.notes}</small> : null}</td>
-            <td><BreakdownCell value={row.opening} currency={currency} /></td>
-            <td><BreakdownCell value={row.received} currency={currency} />{Number(row.other_income) !== 0 && <small>+ {money(row.other_income, currency)} other income</small>}</td>
-            <td><BreakdownCell value={row.expenses_breakdown} currency={currency} /></td>
-            <td><BreakdownCell value={row.system_closing} currency={currency} />{(Number(row.transfers_breakdown.cash_to_online) !== 0 || Number(row.transfers_breakdown.online_to_cash) !== 0) && <small className="transfer-note">Includes internal transfer</small>}</td>
-            <td><span className="money-breakdown counted"><small><i>Online</i>{row.counted_closing.online === null ? '—' : money(row.counted_closing.online, currency)}</small><small><i>Cash</i>{row.counted_closing.cash === null ? '—' : money(row.counted_closing.cash, currency)}</small><strong><i>Total</i>{row.counted_closing.total === null ? '—' : money(row.counted_closing.total, currency)}</strong></span></td>
-            <td><span className="money-breakdown variance"><small className={Number(row.variance.online) < 0 ? 'negative' : Number(row.variance.online) > 0 ? 'positive' : ''}><i>Online</i>{row.variance.online === null ? '—' : money(row.variance.online, currency)}</small><small className={Number(row.variance.cash) < 0 ? 'negative' : Number(row.variance.cash) > 0 ? 'positive' : ''}><i>Cash</i>{row.variance.cash === null ? '—' : money(row.variance.cash, currency)}</small><strong className={Number(row.variance.total) < 0 ? 'negative' : Number(row.variance.total) > 0 ? 'positive' : ''}><i>Total</i>{row.variance.total === null ? '—' : money(row.variance.total, currency)}</strong></span></td>
-            <td><RegisterStatus row={row} currency={currency} /></td>
-            <td>{mayManage && <button className="row-action register-edit" type="button" title={row.register_id ? `Edit ${registerDate(row.business_date, today)}` : `Add ${registerDate(row.business_date, today)}`} aria-label={row.register_id ? `Edit ${registerDate(row.business_date, today)}` : `Add ${registerDate(row.business_date, today)}`} onClick={() => openRegister(row)}>{row.register_id ? <Pencil size={16} /> : <Plus size={16} />}</button>}</td>
-          </tr>)}
-          {!pagedRegisterRows.length && <tr><td colSpan={9} className="empty-row">No dates are available for this period.</td></tr>}
+        <div className="data-table daily-register-desktop"><table className="report-table daily-register-table"><thead><tr className="register-group-head"><th rowSpan={2} className="register-date-head">Date</th><th colSpan={2} className="opening">Opening Balance</th><th colSpan={2} className="received">Received Today</th><th colSpan={2} className="expenses">Expenses Today</th><th colSpan={2} className="system">System Closing</th><th colSpan={2} className="counted">Counted Closing</th><th colSpan={2} className="variance">Variance</th><th rowSpan={2}>Status</th><th rowSpan={2}>Actions</th></tr><tr className="register-channel-head"><th>Online</th><th>Cash</th><th>Online</th><th>Cash</th><th>Online</th><th>Cash</th><th>Online</th><th>Cash</th><th>Online</th><th>Cash</th><th>Online</th><th>Cash</th></tr></thead><tbody>
+          {pagedRegisterRows.map((row) => <Fragment key={row.business_date}>
+            <tr className={`register-value-row${row.business_date === today ? ' register-today' : ''}`}>
+              <td rowSpan={2} className="register-date-cell"><strong>{registerDate(row.business_date, today)}</strong>{row.notes ? <small title={row.notes}>{row.notes}</small> : null}</td>
+              <RegisterValueCells value={row.opening} currency={currency} />
+              <RegisterValueCells value={row.received} currency={currency} />
+              <RegisterValueCells value={row.expenses_breakdown} currency={currency} />
+              <RegisterValueCells value={row.system_closing} currency={currency} />
+              <RegisterValueCells value={row.counted_closing} currency={currency} />
+              <RegisterValueCells value={row.variance} currency={currency} variance />
+              <td rowSpan={2} className="register-status-cell"><RegisterStatus row={row} currency={currency} /></td>
+              <td rowSpan={2} className="register-action-cell">{mayManage && <button className="row-action register-edit" type="button" title={row.register_id ? `Edit ${registerDate(row.business_date, today)}` : `Add ${registerDate(row.business_date, today)}`} aria-label={row.register_id ? `Edit ${registerDate(row.business_date, today)}` : `Add ${registerDate(row.business_date, today)}`} onClick={() => openRegister(row)}>{row.register_id ? <Pencil size={16} /> : <Plus size={16} />}</button>}</td>
+            </tr>
+            <tr className={`register-total-row${row.business_date === today ? ' register-today' : ''}`}>
+              <RegisterTotalCell value={row.opening} currency={currency} />
+              <RegisterTotalCell value={row.received} currency={currency} note={Number(row.other_income) !== 0 ? <small>+ {money(row.other_income, currency)} other income</small> : undefined} />
+              <RegisterTotalCell value={row.expenses_breakdown} currency={currency} />
+              <RegisterTotalCell value={row.system_closing} currency={currency} note={(Number(row.transfers_breakdown.cash_to_online) !== 0 || Number(row.transfers_breakdown.online_to_cash) !== 0) ? <small className="transfer-note">Includes internal transfer</small> : undefined} />
+              <RegisterTotalCell value={row.counted_closing} currency={currency} />
+              <RegisterTotalCell value={row.variance} currency={currency} variance />
+            </tr>
+          </Fragment>)}
+          {!pagedRegisterRows.length && <tr><td colSpan={15} className="empty-row">No dates are available for this period.</td></tr>}
         </tbody></table></div>
         <div className="daily-register-mobile">{pagedRegisterRows.map((row) => <article className={row.business_date === today ? 'register-today' : ''} key={row.business_date}><header><div><strong>{registerDate(row.business_date, today)}</strong>{row.notes && <small>{row.notes}</small>}</div><RegisterStatus row={row} currency={currency} /></header><section><div><h4>Opening</h4><BreakdownCell value={row.opening} currency={currency} /></div><div><h4>Received today</h4><BreakdownCell value={row.received} currency={currency} /></div><div><h4>Expenses today</h4><BreakdownCell value={row.expenses_breakdown} currency={currency} /></div><div><h4>System closing</h4><BreakdownCell value={row.system_closing} currency={currency} /></div><div><h4>Counted closing</h4><span className="money-breakdown counted"><small><i>Online</i>{row.counted_closing.online === null ? '—' : money(row.counted_closing.online, currency)}</small><small><i>Cash</i>{row.counted_closing.cash === null ? '—' : money(row.counted_closing.cash, currency)}</small><strong><i>Total</i>{row.counted_closing.total === null ? '—' : money(row.counted_closing.total, currency)}</strong></span></div><div><h4>Variance</h4><span className="money-breakdown variance"><small><i>Online</i>{row.variance.online === null ? '—' : money(row.variance.online, currency)}</small><small><i>Cash</i>{row.variance.cash === null ? '—' : money(row.variance.cash, currency)}</small><strong><i>Total</i>{row.variance.total === null ? '—' : money(row.variance.total, currency)}</strong></span></div></section>{mayManage && <button className="button button-secondary" type="button" onClick={() => openRegister(row)}>{row.register_id ? <Pencil size={15} /> : <Plus size={15} />}{row.register_id ? 'Edit closing count' : 'Add closing count'}</button>}</article>)}</div>
         <nav className="money-pager daily-register-pager" aria-label="Daily register pages"><span>Showing {registerFrom}–{registerTo} of {registerRows.length} entries</span><div><button type="button" className="button button-secondary" disabled={currentRegisterPage <= 1} onClick={() => setRegisterPage(currentRegisterPage - 1)}><ChevronLeft size={16} />Prev</button><span>Page {currentRegisterPage} of {registerPages}</span><button type="button" className="button button-secondary" disabled={currentRegisterPage >= registerPages} onClick={() => setRegisterPage(currentRegisterPage + 1)}>Next<ChevronRight size={16} /></button></div></nav>
@@ -562,6 +585,14 @@ export function MoneyPage() {
           <button type="button" className="button button-secondary" disabled={entryLoading || currentEntryPage >= entryPages} onClick={() => setEntryPage(currentEntryPage + 1)}>Next<ChevronRight size={16} /></button>
         </nav>}
       </section>
+      {data.owner_expenses.length > 0 && <section className="owner-expense-section" aria-labelledby="owner-expense-heading">
+        <div className="owner-expense-heading"><UsersRound size={19} /><div><h2 id="owner-expense-heading">Owner expenses</h2><p>Recorded expense entries for the selected period and outlet. Other income is excluded.</p></div></div>
+        <div className="owner-expense-grid">{data.owner_expenses.map((owner) => <article className="owner-expense-card" key={owner.user_id}>
+          <header><span aria-hidden="true">{initials(owner.name)}</span><div><small>Owner</small><h3>{owner.name}</h3></div></header>
+          <div className="owner-expense-total"><small>Total spent</small><strong>{money(owner.total, currency)}</strong></div>
+          <dl><div><dt>Online</dt><dd>{money(owner.online, currency)}</dd></div><div><dt>Cash</dt><dd>{money(owner.cash, currency)}</dd></div>{Number(owner.unclassified) !== 0 && <div className="unclassified"><dt>Unclassified</dt><dd>{money(owner.unclassified, currency)}</dd></div>}</dl>
+        </article>)}</div>
+      </section>}
       <Suspense fallback={<section className="gullak-section" aria-label="Loading Gullak savings"><div className="gullak-loading"><div className="loading-skeleton" /><div className="loading-skeleton" /><div className="loading-skeleton" /></div></section>}><GullakSection /></Suspense>
     </>}
     <Modal open={entryForm !== null} title={editingEntry ? 'Edit entry' : 'Add expense'} description="Type the amount, pick what it was for, and add a short comment. Date defaults to today." onClose={() => !saving && setEntryForm(null)}>

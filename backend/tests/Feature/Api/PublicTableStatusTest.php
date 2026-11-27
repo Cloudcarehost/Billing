@@ -13,6 +13,26 @@ class PublicTableStatusTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_direct_bill_pending_session_does_not_show_a_false_guest_bill_request(): void
+    {
+        [$owner, $hotel] = $this->ownerContext();
+        $outlet = $hotel->outlets()->sole();
+        $outlet->update(['order_flow' => 'direct_bill']);
+        $tableId = $this->actingAs($owner, 'web')->postJson('/api/v1/tables', [
+            'outlet_id' => $outlet->id, 'name' => 'Bar 2', 'code' => 'B2', 'capacity' => 4,
+        ])->assertCreated()->json('data.id');
+        $token = TablePublicLink::query()->where('dining_table_id', $tableId)->sole()->token_encrypted;
+
+        $this->actingAs($owner, 'web')->postJson("/api/v1/tables/{$tableId}/sessions")
+            ->assertCreated()
+            ->assertJsonPath('data.status', 'pending_bill');
+
+        $this->getJson("/api/v1/public/tables/{$token}/status")
+            ->assertOk()
+            ->assertJsonPath('data.order_flow', 'direct_bill')
+            ->assertJsonPath('data.active_order.bill_requested', false);
+    }
+
     public function test_table_qr_exposes_only_the_current_guest_safe_status_and_supports_etags(): void
     {
         [$owner, $hotel] = $this->ownerContext();

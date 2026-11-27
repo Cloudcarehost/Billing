@@ -37,7 +37,10 @@ class OutletOrderFlowTest extends TestCase
         InventoryStock::query()->create(['outlet_id' => $outlet->id, 'product_id' => $product->id, 'quantity' => 10]);
         $outlet->update(['order_flow' => 'direct_bill']);
         $table = DiningTable::query()->create(['outlet_id' => $outlet->id, 'name' => 'Bar 1', 'code' => 'B1', 'capacity' => 4]);
-        $sessionId = $this->actingAs($owner, 'web')->postJson("/api/v1/tables/{$table->id}/sessions")->json('data.id');
+        $sessionId = $this->actingAs($owner, 'web')->postJson("/api/v1/tables/{$table->id}/sessions")
+            ->assertCreated()
+            ->assertJsonPath('data.status', 'pending_bill')
+            ->json('data.id');
 
         $this->actingAs($owner, 'web')->withHeader('Idempotency-Key', 'direct-bill-order')->postJson("/api/v1/dining-sessions/{$sessionId}/orders", ['items' => [['product_id' => $product->id, 'quantity' => 4]]])
             ->assertCreated()
@@ -45,6 +48,7 @@ class OutletOrderFlowTest extends TestCase
             ->assertJsonPath('data.orders.0.items.0.service_route', 'kitchen')
             ->assertJsonPath('data.orders.0.items.0.status', 'ready')
             ->assertJsonPath('data.orders.0.items.0.kitchen_station_id', null)
+            ->assertJsonPath('data.status', 'pending_bill')
             ->assertJsonPath('data.total_amount', '400.00');
 
         $this->assertSame(1, OrderItem::query()->count());
@@ -57,7 +61,11 @@ class OutletOrderFlowTest extends TestCase
             ->assertOk()->assertJsonPath('data.status', 'cancelled');
 
         $this->actingAs($owner, 'web')->withHeader('Idempotency-Key', 'direct-bill-reorder')->postJson("/api/v1/dining-sessions/{$sessionId}/orders", ['items' => [['product_id' => $product->id, 'quantity' => 2]]])->assertCreated();
-        $this->actingAs($owner, 'web')->postJson("/api/v1/dining-sessions/{$sessionId}/request-bill")->assertOk();
+        $this->actingAs($owner, 'web')->getJson('/api/v1/tables/status')
+            ->assertOk()
+            ->assertJsonPath('data.0.display_status', 'pending_bill');
+        $this->actingAs($owner, 'web')->postJson("/api/v1/dining-sessions/{$sessionId}/request-bill")
+            ->assertUnprocessable();
         $this->actingAs($owner, 'web')->postJson("/api/v1/dining-sessions/{$sessionId}/invoice")
             ->assertCreated()
             ->assertJsonPath('data.total_amount', '200.00');
@@ -109,7 +117,10 @@ class OutletOrderFlowTest extends TestCase
         $station = KitchenStation::query()->create(['outlet_id' => $outlet->id, 'name' => 'Hot Kitchen', 'code' => 'HOT']);
         $product = Product::query()->create(['hotel_id' => $hotel->id, 'kitchen_station_id' => $station->id, 'fulfillment_mode' => 'kitchen', 'name' => 'Curry', 'selling_price' => 100, 'track_inventory' => false]);
         $table = DiningTable::query()->create(['outlet_id' => $outlet->id, 'name' => 'Table 1', 'code' => 'T1', 'capacity' => 4]);
-        $sessionId = $this->actingAs($owner, 'web')->postJson("/api/v1/tables/{$table->id}/sessions")->json('data.id');
+        $sessionId = $this->actingAs($owner, 'web')->postJson("/api/v1/tables/{$table->id}/sessions")
+            ->assertCreated()
+            ->assertJsonPath('data.status', 'occupied')
+            ->json('data.id');
         $this->actingAs($owner, 'web')->withHeader('Idempotency-Key', 'kitchen-still-works')->postJson("/api/v1/dining-sessions/{$sessionId}/orders", ['items' => [['product_id' => $product->id, 'quantity' => 1]]])
             ->assertCreated()
             ->assertJsonPath('data.orders.0.items.0.fulfillment_mode', 'kitchen')

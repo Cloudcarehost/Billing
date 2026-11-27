@@ -75,6 +75,7 @@ class FinanceService
         $extraExpenses = Money::fromMinor($extraExpenseMinor);
         $expenses = Money::fromMinor($standingMinor + $extraExpenseMinor);
         $remaining = Money::fromMinor(Money::toMinor($billed) + $otherIncomeMinor - $standingMinor - $extraExpenseMinor);
+        $ownerExpenses = $this->ownerExpenses($hotel, $entryQuery);
 
         return [
             'period' => compact('from', 'to'),
@@ -86,7 +87,48 @@ class FinanceService
             'remaining' => $remaining,
             'standing' => $standing,
             'entries' => $includeEntries ? $this->movementEntries($entries, $standing, $from) : [],
+            'owner_expenses' => $ownerExpenses,
         ];
+    }
+
+    /** @return list<array{user_id: int, name: string, online: string, cash: string, unclassified: string, total: string}> */
+    private function ownerExpenses(Hotel $hotel, $entryQuery): array
+    {
+        $owners = $hotel->users()
+            ->join('roles', 'roles.id', '=', 'hotel_user.role_id')
+            ->wherePivot('is_active', true)
+            ->where('roles.is_owner', true)
+            ->orderBy('users.name')
+            ->get(['users.id', 'users.name']);
+        if ($owners->isEmpty()) {
+            return [];
+        }
+
+        $totals = (clone $entryQuery)
+            ->where('type', 'expense')
+            ->whereIn('created_by', $owners->pluck('id'))
+            ->selectRaw("created_by,
+                COALESCE(SUM(CASE WHEN payment_method = 'upi' THEN amount ELSE 0 END), 0) as online,
+                COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN amount ELSE 0 END), 0) as cash,
+                COALESCE(SUM(CASE WHEN payment_method IS NULL THEN amount ELSE 0 END), 0) as unclassified,
+                COALESCE(SUM(amount), 0) as total")
+            ->groupBy('created_by')
+            ->get()
+            ->keyBy('created_by');
+
+        return $owners->map(function ($owner) use ($totals) {
+            $row = $totals->get($owner->id);
+            $format = fn ($amount) => Money::fromMinor(Money::toMinor($amount ?? 0));
+
+            return [
+                'user_id' => (int) $owner->id,
+                'name' => $owner->name,
+                'online' => $format($row?->online),
+                'cash' => $format($row?->cash),
+                'unclassified' => $format($row?->unclassified),
+                'total' => $format($row?->total),
+            ];
+        })->values()->all();
     }
 
     /**

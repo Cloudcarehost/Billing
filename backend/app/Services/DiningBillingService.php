@@ -38,14 +38,17 @@ class DiningBillingService
     public function openSession(DiningTable $table, User $user, array $data): DiningSession
     {
         return DB::transaction(function () use ($table, $user, $data) {
-            $table = DiningTable::query()->lockForUpdate()->findOrFail($table->id);
+            $table = DiningTable::query()->with('outlet:id,hotel_id,order_flow')->lockForUpdate()->findOrFail($table->id);
             if (! $table->is_active) {
                 $this->invalid('table', 'This dining table is inactive.');
             }
             if (DiningSession::occupying($table->id, true)) {
                 $this->invalid('table', 'This dining table already has an active session.');
             }
-            $session = DiningSession::query()->create(['hotel_id' => $table->outlet->hotel_id, 'outlet_id' => $table->outlet_id, 'dining_table_id' => $table->id, 'waiter_id' => $data['waiter_id'] ?? $user->id, 'customer_id' => $data['customer_id'] ?? null, 'guest_count' => $data['guest_count'] ?? 1, 'notes' => $data['notes'] ?? null, 'status' => 'occupied', 'opened_at' => now()]);
+            $initialStatus = $table->outlet->order_flow === OutletOrderFlow::DirectBill->value
+                ? 'pending_bill'
+                : 'occupied';
+            $session = DiningSession::query()->create(['hotel_id' => $table->outlet->hotel_id, 'outlet_id' => $table->outlet_id, 'dining_table_id' => $table->id, 'waiter_id' => $data['waiter_id'] ?? $user->id, 'customer_id' => $data['customer_id'] ?? null, 'guest_count' => $data['guest_count'] ?? 1, 'notes' => $data['notes'] ?? null, 'status' => $initialStatus, 'opened_at' => now()]);
             ReportService::invalidateDashboard($session->hotel_id);
             RestaurantUpdated::dispatch('session_opened', $session->hotel_id, $session->outlet_id, $session->dining_table_id, $session->id, null, null, $session->waiter_id, null, RestaurantRealtime::payload($session->load('diningTable', 'waiter')));
             OpenBillSnapshotService::queue($session->hotel_id);
