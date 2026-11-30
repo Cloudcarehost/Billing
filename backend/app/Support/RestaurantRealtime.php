@@ -90,6 +90,7 @@ class RestaurantRealtime
                 'sent_at' => $order->sent_at?->toISOString() ?? $order->created_at?->toISOString(),
                 'creator' => $order->creator ? ['id' => $order->creator->id, 'name' => $order->creator->name] : null,
                 'dining_session' => [
+                    'id' => $order->dining_session_id,
                     'dining_table' => $order->diningSession?->diningTable
                         ? ['name' => $tableName, 'code' => $order->diningSession->diningTable->code]
                         : null,

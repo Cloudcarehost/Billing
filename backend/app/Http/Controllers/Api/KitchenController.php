@@ -29,6 +29,9 @@ class KitchenController extends ApiController
         $base = OrderItem::query()
             ->where('fulfillment_mode', 'kitchen')
             ->where('kitchen_station_id', $station->id)
+            ->whereHas('order.diningSession', fn ($query) => $query
+                ->whereIn('status', ['occupied', 'pending_bill'])
+                ->whereDoesntHave('invoices'))
             ->with('order.diningSession.diningTable', 'order.creator:id,name');
 
         $queries = collect($status ? [$status] : ['pending', 'preparing', 'ready'])->mapWithKeys(function (string $itemStatus) use ($base, $limit) {
@@ -106,7 +109,7 @@ class KitchenController extends ApiController
             ->whereHas('diningSession', fn ($query) => $query->where('hotel_id', $hotel->id)->where('outlet_id', $outlet->id)->whereIn('status', ['occupied', 'pending_bill']))
             ->whereHas('items', fn ($query) => $query->where('service_route', FulfillmentMode::Kitchen->value)->where('status', '!=', 'cancelled'));
 
-        $queue = (clone $base)->whereNull('tracked_done_at')
+        $queue = (clone $base)->whereDoesntHave('diningSession.invoices')->whereNull('tracked_done_at')
             ->whereHas('items', fn ($query) => $query->where('service_route', FulfillmentMode::Kitchen->value)->where('status', '!=', 'cancelled')->whereNull('tracked_done_at'))
             ->with(['items' => fn ($query) => $query->where('service_route', FulfillmentMode::Kitchen->value)->where('status', '!=', 'cancelled')->whereNull('tracked_done_at'), 'diningSession.diningTable:id,name,code', 'diningSession.joinedTables:id,name', 'creator:id,name'])
             ->orderBy('sent_at')->orderBy('id')->limit(100)->get();

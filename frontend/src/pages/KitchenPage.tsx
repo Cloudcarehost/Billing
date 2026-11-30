@@ -11,7 +11,7 @@ import { applyKitchenQueue } from '../features/realtime/applyRestaurantEvent'
 import { playFloorSound, soundFor, unlockFloorAlert } from '../features/notifications/floorAlerts'
 import { qtyLabel } from '../lib/billLines'
 
-type KitchenItem = OrderItem & { order?: { id: number; ticket_number: string; round_number: number; sent_at?: string; creator?: { name: string }; dining_session?: { dining_table?: { name: string; code: string } } } }
+type KitchenItem = OrderItem & { order?: { id: number; ticket_number: string; round_number: number; sent_at?: string; creator?: { name: string }; dining_session?: { id: number; dining_table?: { name: string; code: string } } } }
 type LiveItemDone = { completed_item_id: number; ticket_complete: boolean; queue_ticket?: LiveTicket; done_ticket?: LiveTicket }
 
 function groupKitchenTickets(items: KitchenItem[]) {
@@ -78,6 +78,10 @@ export function KitchenPage() {
     }
     if (directBill) {
       if (event.type === 'connection_restored' || event.type === 'item_cancelled' || event.type === 'table_shifted') { void loadLiveBoard(); return }
+      if (event.type === 'invoice_created' && event.session_id) {
+        setQueue((current) => current.filter((ticket) => ticket.session_id !== event.session_id))
+        return
+      }
       if (event.type === 'table_closed' && event.session_id) {
         setQueue((current) => current.filter((ticket) => ticket.session_id !== event.session_id))
         setDone((current) => current.filter((ticket) => ticket.session_id !== event.session_id))

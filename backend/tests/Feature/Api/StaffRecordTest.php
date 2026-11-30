@@ -31,6 +31,8 @@ class StaffRecordTest extends TestCase
             'note' => 'Family function',
         ])->assertCreated()
             ->assertJsonPath('data.staff_name_snapshot', 'Waiter User')
+            ->assertJsonPath('data.start_date', '2026-10-20')
+            ->assertJsonPath('data.end_date', '2026-10-22')
             ->assertJsonPath('data.note', 'Family function');
 
         $advance = $this->asUser($owner)->postJson('/api/v1/staff-records', [
@@ -63,6 +65,52 @@ class StaffRecordTest extends TestCase
         $this->assertTrue(ActivityLog::query()->whereIn('action', ['staff_record.created', 'staff_record.updated', 'staff_record.deleted'])->count() >= 4);
     }
 
+    public function test_leave_summary_counts_same_day_half_days_and_filtered_overlap(): void
+    {
+        [$owner, $hotel] = $this->ownerContext();
+        $staff = $this->member($hotel, 'waiter', 'summary-waiter@example.test');
+
+        $this->asUser($owner)->postJson('/api/v1/staff-records', [
+            'user_id' => $staff->id,
+            'record_type' => 'leave',
+            'start_date' => '2026-10-20',
+            'end_date' => '2026-10-22',
+            'leave_duration' => 'full_day',
+            'note' => 'Three calendar days',
+        ])->assertCreated()->assertJsonPath('data.start_date', '2026-10-20');
+        $this->asUser($owner)->postJson('/api/v1/staff-records', [
+            'user_id' => $staff->id,
+            'record_type' => 'leave',
+            'start_date' => '2026-10-25',
+            'end_date' => '2026-10-25',
+            'leave_duration' => 'first_half',
+            'note' => 'Morning appointment',
+        ])->assertCreated()->assertJsonPath('data.start_date', '2026-10-25');
+
+        $filtered = $this->asUser($owner)->getJson('/api/v1/staff-records?record_type=leave&from=2026-10-21&to=2026-10-25')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonCount(1, 'meta.leave_summary');
+        $summary = $filtered->json('meta.leave_summary.0');
+        $this->assertSame($staff->id, $summary['user_id']);
+        $this->assertSame('Waiter User', $summary['name']);
+        $this->assertSame(2.5, (float) $summary['leave_days']);
+        $this->assertSame(2.0, (float) $summary['full_days']);
+        $this->assertSame(0.5, (float) $summary['half_days']);
+        $this->assertSame(2, $summary['leave_records']);
+
+        $singleDay = $this->asUser($owner)->getJson('/api/v1/staff-records?record_type=leave&from=2026-10-21&to=2026-10-21')
+            ->assertOk()
+            ->assertJsonCount(1, 'data');
+        $this->assertSame('2026-10-20', $singleDay->json('data.0.start_date'));
+        $this->assertSame(1.0, (float) $singleDay->json('meta.leave_summary.0.leave_days'));
+        $this->assertSame(1, $singleDay->json('meta.leave_summary.0.leave_records'));
+
+        $this->asUser($owner)->getJson('/api/v1/staff-records?record_type=note')
+            ->assertOk()
+            ->assertJsonCount(0, 'meta.leave_summary');
+    }
+
     public function test_validation_permissions_inactive_history_and_hotel_isolation(): void
     {
         [$owner, $hotel] = $this->ownerContext();
@@ -83,7 +131,8 @@ class StaffRecordTest extends TestCase
         ])->assertOk();
         $this->asUser($owner)->getJson('/api/v1/staff-records')->assertOk()
             ->assertJsonPath('data.0.id', $record->json('data.id'))
-            ->assertJsonPath('data.0.staff_name_snapshot', 'Waiter User');
+            ->assertJsonPath('data.0.staff_name_snapshot', 'Waiter User')
+            ->assertJsonCount(0, 'meta.leave_summary');
 
         $this->asUser($staff)->getJson('/api/v1/staff-records')->assertForbidden();
         $this->asUser($staff)->postJson('/api/v1/staff-records', [

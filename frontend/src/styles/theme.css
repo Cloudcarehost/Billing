@@ -738,6 +738,19 @@ button, input, select, textarea { font: inherit; } button { cursor: pointer; } a
 .staff-record-separation { display: flex; align-items: center; gap: 7px; padding: 10px 17px; border-bottom: 1px solid #f2dfae; color: #765000; background: #fffbef; font-size: 10px; }
 .staff-record-filters { display: grid; grid-template-columns: 1.1fr 1fr 1fr 1fr 1.4fr auto; align-items: end; gap: 9px; padding: 14px 17px; border-bottom: 1px solid var(--color-line); background: #fbfcfd; }
 .staff-record-filters .button { min-height: 37px; }
+.staff-leave-summary { display: grid; grid-template-columns: repeat(4, minmax(190px, 1fr)); gap: 11px; padding: 14px 17px; border-bottom: 1px solid var(--color-line); background: #f7faf8; }
+.staff-leave-summary > .empty-row { grid-column: 1 / -1; }
+.staff-leave-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 9px; min-width: 0; padding: 12px; border: 1px solid var(--color-line); border-radius: 10px; color: var(--color-text); background: white; text-align: left; box-shadow: var(--shadow-card); transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease; }
+.staff-leave-card:hover { border-color: #8fc7a8; transform: translateY(-1px); }
+.staff-leave-card:focus-visible { outline: 3px solid rgb(18 132 82 / 22%); outline-offset: 2px; }
+.staff-leave-card.selected { border-color: var(--color-primary); box-shadow: 0 0 0 2px rgb(18 132 82 / 10%); }
+.staff-leave-avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: var(--color-primary); background: var(--color-primary-soft); font-size: 12px; font-weight: 900; }
+.staff-leave-person, .staff-leave-total { display: grid; min-width: 0; }
+.staff-leave-person strong { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.staff-leave-person small, .staff-leave-total small { color: var(--color-muted); font-size: 8px; }
+.staff-leave-total { justify-items: end; }
+.staff-leave-total strong { color: var(--color-primary); font-size: 19px; line-height: 1; }
+.staff-leave-breakdown { grid-column: 2 / -1; padding-top: 7px; border-top: 1px solid var(--color-line); color: var(--color-muted); font-size: 8px; }
 .staff-record-list { display: grid; }
 .staff-record-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 12px; padding: 14px 17px; border-bottom: 1px solid var(--color-line); }
 .staff-record-item:last-child { border-bottom: 0; }
@@ -756,11 +769,13 @@ button, input, select, textarea { font: inherit; } button { cursor: pointer; } a
 .staff-record-side > div { display: flex; align-items: center; gap: 3px; }
 .staff-record-side .row-action { width: 34px; height: 34px; border-radius: 7px; }
 .staff-record-side .row-action:hover { background: #eef3f6; }
-@media (max-width: 1050px) { .staff-record-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1050px) { .staff-record-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }.staff-leave-summary { grid-template-columns: repeat(2, minmax(190px, 1fr)); } }
 @media (max-width: 760px) {
   .staff-view-tabs { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
   .staff-view-tabs button { justify-content: center; min-height: 44px; }
   .staff-record-date-grid, .staff-record-filters { grid-template-columns: 1fr; }
+  .staff-leave-summary { grid-template-columns: 1fr; padding: 12px; }
+  .staff-leave-card { min-height: 82px; }
   .staff-record-filters .button { min-height: 44px; }
   .staff-record-item { grid-template-columns: auto minmax(0, 1fr); }
   .staff-record-side { grid-column: 2; grid-template-columns: 1fr auto; align-items: center; justify-items: start; width: 100%; }

@@ -199,6 +199,13 @@ export function applyKitchenQueue<T extends KitchenTicket>(items: T[], event: Re
   const incomingItems = asItems(data.kitchen_items) as T[]
   const incomingItem = asItem(data.kitchen_item) as T | null
 
+  if ((event.type === 'invoice_created' || event.type === 'table_closed') && event.session_id) {
+    return {
+      items: items.filter((item) => item.order?.dining_session?.id !== event.session_id),
+      handled: true,
+    }
+  }
+
   if (event.type === 'order_sent') {
     if (!incomingItems.length) return { items, handled: false }
     const existing = new Set(items.map((item) => item.id))

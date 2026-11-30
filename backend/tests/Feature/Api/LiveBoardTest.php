@@ -97,10 +97,18 @@ class LiveBoardTest extends TestCase
         $this->actingAs($owner, 'web')->withHeader('Idempotency-Key', 'live-pay-order')->postJson("/api/v1/dining-sessions/{$sessionId}/orders", ['items' => [['product_id' => $product->id, 'quantity' => 1]]])->assertCreated();
         $order = Order::query()->sole();
         $this->actingAs($owner, 'web')->postJson("/api/v1/orders/{$order->id}/track-done")->assertOk();
-        $this->actingAs($owner, 'web')->getJson("/api/v1/live-board?outlet_id={$outlet->id}")->assertOk()->assertJsonCount(1, 'data.done');
+        $this->actingAs($owner, 'web')->withHeader('Idempotency-Key', 'live-pay-pending-order')->postJson("/api/v1/dining-sessions/{$sessionId}/orders", ['items' => [['product_id' => $product->id, 'quantity' => 1]]])->assertCreated();
+        $this->actingAs($owner, 'web')->getJson("/api/v1/live-board?outlet_id={$outlet->id}")
+            ->assertOk()
+            ->assertJsonCount(1, 'data.queue')
+            ->assertJsonCount(1, 'data.done');
 
         $invoiceId = $this->actingAs($owner, 'web')->postJson("/api/v1/dining-sessions/{$sessionId}/invoice")->assertCreated()->json('data.id');
-        $this->actingAs($owner, 'web')->withHeader('Idempotency-Key', 'live-pay')->postJson("/api/v1/invoices/{$invoiceId}/payments", ['method' => 'cash', 'amount' => 10])->assertOk();
+        $this->actingAs($owner, 'web')->getJson("/api/v1/live-board?outlet_id={$outlet->id}")
+            ->assertOk()
+            ->assertJsonCount(0, 'data.queue')
+            ->assertJsonCount(1, 'data.done');
+        $this->actingAs($owner, 'web')->withHeader('Idempotency-Key', 'live-pay')->postJson("/api/v1/invoices/{$invoiceId}/payments", ['method' => 'cash', 'amount' => 20])->assertOk();
 
         $this->actingAs($owner, 'web')->getJson("/api/v1/live-board?outlet_id={$outlet->id}")
             ->assertOk()
@@ -184,13 +192,23 @@ class LiveBoardTest extends TestCase
         $sessionId = $this->actingAs($owner, 'web')->postJson("/api/v1/tables/{$table->id}/sessions")->json('data.id');
         $this->actingAs($owner, 'web')->withHeader('Idempotency-Key', 'kitchen-live')->postJson("/api/v1/dining-sessions/{$sessionId}/orders", ['items' => [['product_id' => $product->id, 'quantity' => 1]]])->assertCreated();
 
-        $this->actingAs($owner, 'web')->getJson("/api/v1/kitchen-stations/{$station->id}/queue")->assertOk()->assertJsonCount(1, 'data.items');
+        $this->actingAs($owner, 'web')->getJson("/api/v1/kitchen-stations/{$station->id}/queue")
+            ->assertOk()
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.order.dining_session.id', $sessionId);
         $this->actingAs($owner, 'web')->getJson("/api/v1/live-board?outlet_id={$outlet->id}")
             ->assertOk()
             ->assertJsonCount(0, 'data.queue')
             ->assertJsonCount(0, 'data.done');
         $orderId = Order::query()->sole()->id;
         $this->actingAs($owner, 'web')->postJson("/api/v1/orders/{$orderId}/track-done")->assertUnprocessable();
+
+        $this->actingAs($owner, 'web')->postJson("/api/v1/dining-sessions/{$sessionId}/request-bill")->assertOk();
+        $this->actingAs($owner, 'web')->postJson("/api/v1/dining-sessions/{$sessionId}/invoice")->assertCreated();
+        $this->actingAs($owner, 'web')->getJson("/api/v1/kitchen-stations/{$station->id}/queue")
+            ->assertOk()
+            ->assertJsonCount(0, 'data.items');
+        $this->assertSame('pending', OrderItem::query()->sole()->status);
     }
 
     /** @return array{User, Hotel} */
