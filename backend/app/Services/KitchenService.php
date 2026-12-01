@@ -16,7 +16,10 @@ use Illuminate\Validation\ValidationException;
 
 class KitchenService
 {
-    public function __construct(private readonly OrderService $orders) {}
+    public function __construct(
+        private readonly OrderService $orders,
+        private readonly DiningSessionTimelineService $timeline,
+    ) {}
 
     public function transition(OrderItem $item, string $status, User $user, InventoryService $inventory, AuditService $audit): OrderItem
     {
@@ -48,6 +51,16 @@ class KitchenService
             $this->orders->synchronizeStatus($item->order);
             $session = $item->order->diningSession;
             $audit->record($item, "order_item.{$status}", $user, $session->hotel_id, $session->outlet_id);
+            $eventAt = match ($status) {
+                'preparing' => $item->preparing_at,
+                'ready' => $item->ready_at,
+                'served' => $item->served_at,
+                default => now(),
+            };
+            $this->timeline->recordAfterCommit($session, "item.{$status}", $user, [
+                'item_name' => $item->item_name,
+                'quantity' => $item->quantity,
+            ], ['order_id' => $item->order_id, 'order_item_id' => $item->id], $eventAt, "item-{$status}:{$item->id}");
             $session->load(['diningTable', 'waiter', 'joinedTables:id,name', 'orders.items']);
             RestaurantRealtime::dispatchToMembers("item_{$status}", $session, [
                 'status' => $status,
@@ -77,9 +90,9 @@ class KitchenService
      * @param  list<int>  $itemIds
      * @return array{session: DiningSession, tickets: list<array<string, mixed>>}
      */
-    public function trackItemsDone(DiningSession $session, array $itemIds): array
+    public function trackItemsDone(DiningSession $session, array $itemIds, ?User $actor = null): array
     {
-        return DB::transaction(function () use ($session, $itemIds) {
+        return DB::transaction(function () use ($session, $itemIds, $actor) {
             $session = DiningSession::query()->with('outlet')->lockForUpdate()->findOrFail($session->id);
             if (! in_array($session->status, ['occupied', 'pending_bill'], true)) {
                 throw ValidationException::withMessages(['session' => ['Kitchen items can only be completed for an open dining session.']]);
@@ -105,6 +118,13 @@ class KitchenService
             $orders = Order::query()->whereIn('id', $items->pluck('order_id')->unique())->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $completedAt = now();
             OrderItem::query()->whereIn('id', $ids)->whereNull('tracked_done_at')->update(['tracked_done_at' => $completedAt]);
+            $this->timeline->recordAfterCommit($session, 'item.completed', $actor, [
+                'items' => $items->map(fn (OrderItem $item) => [
+                    'id' => $item->id,
+                    'name' => $item->item_name,
+                    'quantity' => $item->quantity,
+                ])->values()->all(),
+            ], dedupeKey: 'items-completed:'.$session->id.':'.$ids->implode('-'));
             $tickets = [];
 
             foreach ($items->groupBy('order_id') as $orderId => $orderItems) {

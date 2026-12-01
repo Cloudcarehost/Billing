@@ -33,6 +33,7 @@ class DiningBillingService
         private readonly InventoryService $inventory,
         private readonly OrderService $orders,
         private readonly InvoiceSequenceService $sequences,
+        private readonly DiningSessionTimelineService $timeline,
     ) {}
 
     public function openSession(DiningTable $table, User $user, array $data): DiningSession
@@ -49,6 +50,12 @@ class DiningBillingService
                 ? 'pending_bill'
                 : 'occupied';
             $session = DiningSession::query()->create(['hotel_id' => $table->outlet->hotel_id, 'outlet_id' => $table->outlet_id, 'dining_table_id' => $table->id, 'waiter_id' => $data['waiter_id'] ?? $user->id, 'customer_id' => $data['customer_id'] ?? null, 'guest_count' => $data['guest_count'] ?? 1, 'notes' => $data['notes'] ?? null, 'status' => $initialStatus, 'opened_at' => now()]);
+            $this->timeline->recordAfterCommit($session, 'session.opened', $user, [
+                'table_id' => $table->id,
+                'table_name' => $table->name,
+                'table_code' => $table->code,
+                'guest_count' => $session->guest_count,
+            ], occurredAt: $session->opened_at, dedupeKey: "session-opened:{$session->id}");
             ReportService::invalidateDashboard($session->hotel_id);
             RestaurantUpdated::dispatch('session_opened', $session->hotel_id, $session->outlet_id, $session->dining_table_id, $session->id, null, null, $session->waiter_id, null, RestaurantRealtime::payload($session->load('diningTable', 'waiter')));
             OpenBillSnapshotService::queue($session->hotel_id);
@@ -57,14 +64,18 @@ class DiningBillingService
         });
     }
 
-    public function assignWaiter(DiningSession $session, User $waiter): DiningSession
+    public function assignWaiter(DiningSession $session, User $waiter, User $actor): DiningSession
     {
-        return DB::transaction(function () use ($session, $waiter) {
+        return DB::transaction(function () use ($session, $waiter, $actor) {
             $session = DiningSession::query()->lockForUpdate()->findOrFail($session->id);
             if (! in_array($session->status, ['occupied', 'pending_bill'], true)) {
                 $this->invalid('session', 'A waiter can only be assigned on an open dining session.');
             }
             $session->update(['waiter_id' => $waiter->id]);
+            $this->timeline->recordAfterCommit($session, 'session.waiter_assigned', $actor, [
+                'waiter_id' => $waiter->id,
+                'waiter_name' => $waiter->name,
+            ], dedupeKey: "waiter-assigned:{$session->id}:".now()->format('YmdHisv'));
             RestaurantRealtime::dispatchToMembers('session_assigned', $session->fresh(['diningTable', 'waiter', 'joinedTables:id,name']), [
                 'waiter_id' => $waiter->id,
                 'waiter_name' => $waiter->name,
@@ -77,9 +88,9 @@ class DiningBillingService
     /**
      * @param  list<int>  $tableIds
      */
-    public function mergeTables(DiningSession $session, array $tableIds, ?int $primaryTableId = null): DiningSession
+    public function mergeTables(DiningSession $session, array $tableIds, ?int $primaryTableId, User $actor): DiningSession
     {
-        return DB::transaction(function () use ($session, $tableIds, $primaryTableId) {
+        return DB::transaction(function () use ($session, $tableIds, $primaryTableId, $actor) {
             $session = DiningSession::query()->with('joinedTables:id,name', 'diningTable')->lockForUpdate()->findOrFail($session->id);
             if (! in_array($session->status, ['occupied', 'pending_bill'], true)) {
                 $this->invalid('session', 'Only an open session can merge tables.');
@@ -132,6 +143,11 @@ class DiningBillingService
             }
             $this->recalculate($session);
             $session = $session->fresh()->load('diningTable', 'waiter', 'joinedTables:id,name,code', 'orders.items');
+            $this->timeline->recordAfterCommit($session, 'session.tables_merged', $actor, [
+                'primary_table_id' => $session->dining_table_id,
+                'primary_table_name' => $session->diningTable?->name,
+                'tables' => $session->joinedTables->map->only(['id', 'name', 'code'])->values()->all(),
+            ], dedupeKey: "tables-merged:{$session->id}:".now()->format('YmdHisv'));
             RestaurantRealtime::dispatchToMembers('tables_merged', $session);
             OpenBillSnapshotService::queue($session->hotel_id);
 
@@ -139,9 +155,9 @@ class DiningBillingService
         });
     }
 
-    public function unmergeTable(DiningSession $session, int $tableId): DiningSession
+    public function unmergeTable(DiningSession $session, int $tableId, User $actor): DiningSession
     {
-        return DB::transaction(function () use ($session, $tableId) {
+        return DB::transaction(function () use ($session, $tableId, $actor) {
             $session = DiningSession::query()->with('joinedTables:id,name')->lockForUpdate()->findOrFail($session->id);
             if (! in_array($session->status, ['occupied', 'pending_bill'], true)) {
                 $this->invalid('session', 'Only an open session can release a merged table.');
@@ -154,6 +170,10 @@ class DiningBillingService
             }
             $session->joinedTables()->detach($tableId);
             $table = DiningTable::query()->find($tableId);
+            $this->timeline->recordAfterCommit($session, 'session.table_unmerged', $actor, [
+                'table_id' => $tableId,
+                'table_name' => $table?->name,
+            ], dedupeKey: "table-unmerged:{$session->id}:{$tableId}:".now()->format('YmdHisv'));
             RestaurantUpdated::dispatch('table_closed', $session->hotel_id, $session->outlet_id, $tableId, $session->id, null, null, $session->waiter_id, null, RestaurantRealtime::payload($session->fresh(['diningTable', 'waiter', 'joinedTables:id,name']), [
                 'joined_table_ids' => [$tableId],
                 'reason' => 'unmerged',
@@ -228,6 +248,12 @@ class DiningBillingService
                 'target_table_id' => $targetTableId,
                 'target_table_name' => $target->name,
             ]);
+            $this->timeline->recordAfterCommit($session, 'session.table_shifted', $user, [
+                'source_table_id' => $sourceTableId,
+                'source_table_name' => $source->name,
+                'target_table_id' => $targetTableId,
+                'target_table_name' => $target->name,
+            ], dedupeKey: "table-shifted:{$session->id}:{$sourceTableId}:{$targetTableId}:".now()->format('YmdHisv'));
             RestaurantRealtime::dispatchTableShifted($session, $sourceTableId, $targetTableId);
             OpenBillSnapshotService::queue($session->hotel_id);
 
@@ -288,6 +314,26 @@ class DiningBillingService
             $this->recalculate($session);
             $order->load(['items', 'creator:id,name', 'diningSession.diningTable', 'diningSession.joinedTables:id,name']);
             $session->load(['diningTable', 'waiter', 'joinedTables:id,name,code', 'orders.items']);
+            $timelineItems = $order->items->map(fn (OrderItem $item) => [
+                'id' => $item->id,
+                'name' => $item->item_name,
+                'quantity' => $item->quantity,
+                'service_route' => $item->service_route,
+            ])->values()->all();
+            $this->timeline->recordAfterCommit($session, 'order.added', $user, [
+                'table_name' => $session->displayName(),
+                'ticket_number' => $order->ticket_number,
+                'items' => $timelineItems,
+                'notes' => $notes,
+            ], ['order_id' => $order->id], $order->sent_at, "order-added:{$order->id}");
+            $kitchenTimelineItems = collect($timelineItems)->where('service_route', FulfillmentMode::Kitchen->value)->values()->all();
+            if ($kitchenTimelineItems !== []) {
+                $this->timeline->recordAfterCommit($session, 'order.sent_to_kitchen', $user, [
+                    'table_name' => $session->displayName(),
+                    'ticket_number' => $order->ticket_number,
+                    'items' => $kitchenTimelineItems,
+                ], ['order_id' => $order->id], $order->sent_at, "order-kitchen-sent:{$order->id}");
+            }
             $payload = [
                 'ticket_number' => $order->ticket_number,
                 'kitchen_items' => $directBill ? [] : $order->items->where('fulfillment_mode', 'kitchen')->map(fn ($item) => RestaurantRealtime::kitchenItem($item))->values()->all(),
@@ -347,14 +393,17 @@ class DiningBillingService
         });
     }
 
-    public function requestBill(DiningSession $session): DiningSession
+    public function requestBill(DiningSession $session, ?User $actor = null): DiningSession
     {
-        return DB::transaction(function () use ($session) {
+        return DB::transaction(function () use ($session, $actor) {
             $session = DiningSession::query()->lockForUpdate()->findOrFail($session->id);
             if ($session->status !== 'occupied') {
                 $this->invalid('session', 'Only an occupied session can request a bill.');
             } $this->recalculate($session);
             $session->update(['status' => 'pending_bill']);
+            $this->timeline->recordAfterCommit($session, 'bill.requested', $actor, [
+                'total_amount' => $session->total_amount,
+            ], dedupeKey: "bill-requested:{$session->id}:".now()->format('YmdHisv'));
             ReportService::invalidateDashboard($session->hotel_id);
             RestaurantRealtime::dispatchToMembers('bill_requested', $session->load('diningTable', 'waiter', 'joinedTables:id,name', 'orders.items'));
             OpenBillSnapshotService::queue($session->hotel_id);
@@ -386,6 +435,9 @@ class DiningBillingService
                 'closed_without_sale_reason' => $reason,
             ]);
             $audit->record($session, 'dining_session.closed_without_sale', $user, $session->hotel_id, $session->outlet_id, ['reason' => $reason]);
+            $this->timeline->recordAfterCommit($session, 'session.closed_without_sale', $user, [
+                'reason' => $reason,
+            ], occurredAt: $session->closed_at, dedupeKey: "session-closed-without-sale:{$session->id}");
             ReportService::invalidateDashboard($session->hotel_id);
             $this->closeMembers($session, ['reason' => 'closed_without_sale']);
 
@@ -422,6 +474,9 @@ class DiningBillingService
             $audit->record($session, 'dining_session.parcel_cancelled', $user, $session->hotel_id, $session->outlet_id, [
                 'items_cancelled' => $itemIds->count(),
             ]);
+            $this->timeline->recordAfterCommit($session, 'session.parcel_cancelled', $user, [
+                'items_cancelled' => $itemIds->count(),
+            ], occurredAt: $session->closed_at, dedupeKey: "parcel-cancelled:{$session->id}");
             ReportService::invalidateDashboard($session->hotel_id);
             $this->closeMembers($session, ['reason' => 'parcel_cancelled']);
 
@@ -429,9 +484,9 @@ class DiningBillingService
         });
     }
 
-    public function applyDiscount(DiningSession $session, ?float $amount = null, ?float $percent = null): DiningSession
+    public function applyDiscount(DiningSession $session, ?float $amount = null, ?float $percent = null, ?User $actor = null): DiningSession
     {
-        return DB::transaction(function () use ($session, $amount, $percent) {
+        return DB::transaction(function () use ($session, $amount, $percent, $actor) {
             $session = DiningSession::query()->lockForUpdate()->findOrFail($session->id);
             if ((! in_array($session->status, ['occupied', 'pending_bill'], true) && ! $session->correction_of_invoice_id) || $session->invoice()->exists()) {
                 $this->invalid('session', 'Discounts can only be changed before an invoice is created.');
@@ -457,6 +512,11 @@ class DiningBillingService
                 ]);
             }
             $session->refreshTotals();
+            $this->timeline->recordAfterCommit($session, 'bill.discount_applied', $actor, [
+                'discount_amount' => $session->discount_amount,
+                'discount_percent' => $session->discount_percent,
+                'total_amount' => $session->total_amount,
+            ], dedupeKey: "discount-applied:{$session->id}:".now()->format('YmdHisv'));
             OpenBillSnapshotService::queue($session->hotel_id);
 
             return $session->fresh();
@@ -516,6 +576,11 @@ class DiningBillingService
                 ]);
             }
 
+            $this->timeline->recordAfterCommit($session, 'invoice.created', $user, [
+                'invoice_number' => $invoice->invoice_number,
+                'total_amount' => $invoice->total_amount,
+                'business_date' => $invoice->business_date?->toDateString(),
+            ], ['invoice_id' => $invoice->id], $invoice->billed_at, "invoice-created:{$invoice->id}");
             ReportService::invalidateDashboard($invoice->hotel_id);
             if (! $billingCorrection) {
                 RestaurantRealtime::dispatchToMembers('invoice_created', $session->load('diningTable', 'waiter', 'invoice', 'joinedTables:id,name'), [
@@ -541,11 +606,20 @@ class DiningBillingService
             if ($amountMinor > $balanceMinor) {
                 $this->invalid('amount', 'Payment cannot exceed the remaining balance.');
             }
-            $invoice->payments()->create(['received_by' => $user->id, 'type' => PaymentType::Payment->value, 'method' => $data['method'], 'amount' => Money::fromMinor($amountMinor), 'reference_number' => $data['reference_number'] ?? null, 'notes' => $data['notes'] ?? null, 'paid_at' => now()]);
+            $payment = $invoice->payments()->create(['received_by' => $user->id, 'type' => PaymentType::Payment->value, 'method' => $data['method'], 'amount' => Money::fromMinor($amountMinor), 'reference_number' => $data['reference_number'] ?? null, 'notes' => $data['notes'] ?? null, 'paid_at' => now()]);
             $paidMinor = $invoice->payments()->get()->sum(fn ($payment) => Money::toMinor($payment->amount));
             $totalMinor = Money::toMinor($invoice->total_amount);
             $balanceMinor = max(0, $totalMinor - $paidMinor);
             $invoice->update(['paid_amount' => Money::fromMinor($paidMinor), 'balance_amount' => Money::fromMinor($balanceMinor), 'payment_status' => $balanceMinor === 0 ? PaymentStatus::Paid->value : PaymentStatus::Partial->value]);
+            if ($invoice->diningSession) {
+                $this->timeline->recordAfterCommit($invoice->diningSession, 'payment.received', $user, [
+                    'invoice_number' => $invoice->invoice_number,
+                    'amount' => $payment->amount,
+                    'payment_method' => $payment->method,
+                    'reference_number' => $payment->reference_number,
+                    'balance_amount' => Money::fromMinor($balanceMinor),
+                ], ['invoice_id' => $invoice->id], $payment->paid_at, "payment:{$payment->id}");
+            }
             app(InvoiceReceivableService::class)->settleIfPaid($invoice, $user);
             if ($invoice->receivable()->exists()) {
                 RestaurantUpdated::dispatch('receivable_updated', $invoice->hotel_id, $invoice->outlet_id, null, $invoice->dining_session_id, null, null, null, null, [
@@ -559,6 +633,10 @@ class DiningBillingService
                 $invoice->diningSession()->update(['status' => 'closed', 'closed_at' => now()]);
                 $closed = $invoice->diningSession->fresh();
                 if ($closed) {
+                    $this->timeline->recordAfterCommit($closed, 'session.closed', $user, [
+                        'invoice_number' => $invoice->invoice_number,
+                        'reason' => 'paid_in_full',
+                    ], ['invoice_id' => $invoice->id], $closed->closed_at, "session-closed:{$closed->id}:{$invoice->id}");
                     $this->closeMembers($closed, ['invoice_id' => $invoice->id]);
                 }
             }

@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Outlet;
 use App\Services\AuditService;
+use App\Services\DiningSessionTimelineService;
 use App\Services\InventoryService;
 use App\Services\KitchenService;
 use App\Services\OrderService;
@@ -123,7 +124,7 @@ class KitchenController extends ApiController
         ]);
     }
 
-    public function trackDone(Request $request, int $order): JsonResponse
+    public function trackDone(Request $request, int $order, DiningSessionTimelineService $timeline): JsonResponse
     {
         $hotel = $request->attributes->get('currentHotel');
         $order = Order::query()
@@ -139,6 +140,13 @@ class KitchenController extends ApiController
             $completedAt = now();
             $order->items()->where('service_route', FulfillmentMode::Kitchen->value)->where('status', '!=', OrderItemStatus::Cancelled->value)->whereNull('tracked_done_at')->update(['tracked_done_at' => $completedAt]);
             $order->update(['tracked_done_at' => $completedAt]);
+            $timeline->recordAfterCommit($order->diningSession, 'item.completed', $request->user(), [
+                'items' => $order->items->where('service_route', FulfillmentMode::Kitchen->value)->where('status', '!=', OrderItemStatus::Cancelled->value)->map(fn (OrderItem $item) => [
+                    'id' => $item->id,
+                    'name' => $item->item_name,
+                    'quantity' => $item->quantity,
+                ])->values()->all(),
+            ], ['order_id' => $order->id], $completedAt, "ticket-completed:{$order->id}");
         }
         $ticket = RestaurantRealtime::liveTicket($order->fresh(['items', 'diningSession.diningTable', 'diningSession.joinedTables:id,name', 'creator:id,name']));
         RestaurantRealtime::dispatchToMembers('live_ticket_done', $order->diningSession, ['live_ticket' => $ticket], $order->id);
@@ -154,7 +162,7 @@ class KitchenController extends ApiController
             ->whereHas('order.diningSession', fn ($query) => $query->where('hotel_id', $hotel->id)->whereIn('outlet_id', $request->attributes->get('accessibleOutletIds', []))->whereIn('status', ['occupied', 'pending_bill']))
             ->with('order.diningSession')
             ->findOrFail($item);
-        $result = $kitchen->trackItemsDone($item->order->diningSession, [$item->id]);
+        $result = $kitchen->trackItemsDone($item->order->diningSession, [$item->id], $request->user());
 
         return $this->success($result['tickets'][0], 'Kitchen item marked done.');
     }

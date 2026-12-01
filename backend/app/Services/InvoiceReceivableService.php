@@ -14,6 +14,8 @@ use Illuminate\Validation\ValidationException;
 
 class InvoiceReceivableService
 {
+    public function __construct(private readonly DiningSessionTimelineService $timeline) {}
+
     public function keepPending(Invoice $invoice, User $user, array $data, string $type, AuditService $audit): Invoice
     {
         return DB::transaction(function () use ($invoice, $user, $data, $type, $audit) {
@@ -58,6 +60,23 @@ class InvoiceReceivableService
                 'balance_amount' => $invoice->balance_amount,
                 'assigned_to_user_id' => $receivable->assigned_to_user_id,
             ]);
+            if ($session) {
+                $assigneeName = $receivable->assigned_to_user_id
+                    ? User::query()->whereKey($receivable->assigned_to_user_id)->value('name')
+                    : null;
+                $this->timeline->recordAfterCommit($session, 'invoice.kept_pending', $user, [
+                    'invoice_number' => $invoice->invoice_number,
+                    'balance_amount' => $invoice->balance_amount,
+                    'receivable_type' => $type,
+                    'assigned_to_user_id' => $receivable->assigned_to_user_id,
+                    'assigned_to_name' => $assigneeName,
+                    'note' => $receivable->note,
+                ], ['invoice_id' => $invoice->id], $receivable->opened_at, "receivable-opened:{$receivable->id}");
+                $this->timeline->recordAfterCommit($session, 'session.closed', $user, [
+                    'invoice_number' => $invoice->invoice_number,
+                    'reason' => 'kept_pending',
+                ], ['invoice_id' => $invoice->id], $session->closed_at, "session-closed:{$session->id}:{$invoice->id}");
+            }
             ReportService::invalidateDashboard($invoice->hotel_id);
             OpenBillSnapshotService::queue($invoice->hotel_id);
 
@@ -73,6 +92,13 @@ class InvoiceReceivableService
         $receivable = InvoiceReceivable::query()->where('invoice_id', $invoice->id)->where('status', 'open')->lockForUpdate()->first();
         if ($receivable) {
             $receivable->update(['status' => 'settled', 'settled_by' => $user->id, 'settled_at' => now()]);
+            $session = $invoice->diningSession;
+            if ($session) {
+                $this->timeline->recordAfterCommit($session, 'invoice.pending_settled', $user, [
+                    'invoice_number' => $invoice->invoice_number,
+                    'amount' => $invoice->paid_amount,
+                ], ['invoice_id' => $invoice->id], $receivable->settled_at, "receivable-settled:{$receivable->id}");
+            }
         }
     }
 

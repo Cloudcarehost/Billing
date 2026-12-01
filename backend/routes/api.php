@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\CustomerComplaintController;
 use App\Http\Controllers\Api\DiningSessionController;
+use App\Http\Controllers\Api\DiningSessionTimelineController;
 use App\Http\Controllers\Api\DiningTableController;
 use App\Http\Controllers\Api\FinanceController;
 use App\Http\Controllers\Api\HealthController;
@@ -23,8 +24,8 @@ use App\Http\Controllers\Api\PushSubscriptionController;
 use App\Http\Controllers\Api\RecipeController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\RoleController;
-use App\Http\Controllers\Api\SecurityController;
 use App\Http\Controllers\Api\SavingsPotController;
+use App\Http\Controllers\Api\SecurityController;
 use App\Http\Controllers\Api\StaffRecordController;
 use App\Http\Controllers\Api\SupplierController;
 use App\Http\Controllers\Api\TablePublicLinkController;
@@ -156,6 +157,8 @@ Route::prefix('v1')->group(function (): void {
         Route::post('finance/gullaks/{gullak}/movements', [SavingsPotController::class, 'storeMovement'])->middleware(['permission:finance.manage', 'idempotent:gullak-movement']);
 
         Route::get('tables/status', [DiningTableController::class, 'status'])->middleware('permission:tables.view');
+        Route::get('table-session-history', [DiningSessionTimelineController::class, 'index'])->middleware('permission:tables.view');
+        Route::get('dining-sessions/{session}/timeline', [DiningSessionTimelineController::class, 'show'])->middleware('permission:tables.view');
         Route::post('tables/{table}/acknowledge-waiter-call', [DiningTableController::class, 'acknowledgeWaiterCall'])->middleware('permission:tables.view,orders.create');
         Route::get('tables', [DiningTableController::class, 'index'])->middleware('permission:tables.view');
         Route::post('tables', [DiningTableController::class, 'store'])->middleware('permission:tables.configure');

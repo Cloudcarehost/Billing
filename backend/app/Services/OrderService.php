@@ -15,6 +15,8 @@ use Illuminate\Validation\ValidationException;
 
 class OrderService
 {
+    public function __construct(private readonly DiningSessionTimelineService $timeline) {}
+
     public function cancelItem(OrderItem $item, string $reason, User $user, InventoryService $inventory, ?float $quantity = null): OrderItem
     {
         return DB::transaction(function () use ($item, $reason, $user, $inventory, $quantity) {
@@ -39,13 +41,18 @@ class OrderService
             $this->synchronizeStatus($item->order);
             $this->recalculate($session);
             $session->load(['diningTable', 'waiter', 'joinedTables:id,name', 'orders.items']);
-            if (! ($session->correction_of_invoice_id && $session->status === 'closed')) {
-                RestaurantRealtime::dispatchToMembers('item_cancelled', $session, [
-                'status' => 'cancelled',
-                'reason' => $reason,
+            $this->timeline->recordAfterCommit($session, 'item.cancelled', $user, [
                 'item_name' => $cancelled->item_name,
                 'quantity' => $cancelled->quantity,
-                'kitchen_item' => RestaurantRealtime::kitchenItem($cancelled),
+                'reason' => $reason,
+            ], ['order_id' => $cancelled->order_id, 'order_item_id' => $cancelled->id], $cancelled->cancelled_at, "item-cancelled:{$cancelled->id}");
+            if (! ($session->correction_of_invoice_id && $session->status === 'closed')) {
+                RestaurantRealtime::dispatchToMembers('item_cancelled', $session, [
+                    'status' => 'cancelled',
+                    'reason' => $reason,
+                    'item_name' => $cancelled->item_name,
+                    'quantity' => $cancelled->quantity,
+                    'kitchen_item' => RestaurantRealtime::kitchenItem($cancelled),
                 ], $cancelled->order_id, $cancelled->id, $cancelled->kitchen_station_id);
             }
             OpenBillSnapshotService::queue($session->hotel_id);

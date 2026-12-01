@@ -27,6 +27,7 @@ const RolesPage = lazy(() => import('./pages/SettingsPages').then((module) => ({
 const StaffPage = lazy(() => import('./pages/SettingsPages').then((module) => ({ default: module.StaffPage })))
 const CustomerTableStatusPage = lazy(() => import('./pages/TableQrPages').then((module) => ({ default: module.CustomerTableStatusPage })))
 const TableQrManagementPage = lazy(() => import('./pages/TableQrPages').then((module) => ({ default: module.TableQrManagementPage })))
+const TableHistoryPage = lazy(() => import('./pages/TableHistoryPage'))
 
 function RouteFallback() {
   return <div className="app-loading">Loading DineSetu…</div>
@@ -58,6 +59,7 @@ function ProtectedApp() {
 
   return <AppShell><Routes>
     <Route index element={<LazyRoute><PermissionRoute permission="dashboard.view"><LiveDashboardPage /></PermissionRoute></LazyRoute>} />
+    <Route path="tables/history" element={<LazyRoute><PermissionRoute permission="tables.view"><TableHistoryPage /></PermissionRoute></LazyRoute>} />
     <Route path="tables" element={<PermissionRoute permission="tables.view"><TablesPage /></PermissionRoute>} />
     <Route path="orders" element={<PermissionRoute permission="orders.create"><OrdersPage /></PermissionRoute>} />
     <Route path="kitchen" element={<LazyRoute><PermissionRoute permission="kitchen.view"><KitchenPage /></PermissionRoute></LazyRoute>} />

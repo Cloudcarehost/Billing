@@ -13,6 +13,8 @@ use Illuminate\Validation\ValidationException;
 
 class InvoiceService
 {
+    public function __construct(private readonly DiningSessionTimelineService $timeline) {}
+
     public function void(Invoice $invoice, string $reason, User $user): Invoice
     {
         return DB::transaction(function () use ($invoice, $reason, $user) {
@@ -25,6 +27,12 @@ class InvoiceService
             } if ($invoice->status !== 'issued') {
                 throw ValidationException::withMessages(['invoice' => ['Only issued invoices can be voided.']]);
             } $invoice->update(['status' => 'voided', 'voided_at' => now(), 'voided_by' => $user->id, 'void_reason' => $reason]);
+            if ($session) {
+                $this->timeline->recordAfterCommit($session, 'invoice.voided', $user, [
+                    'invoice_number' => $invoice->invoice_number,
+                    'reason' => $reason,
+                ], ['invoice_id' => $invoice->id], $invoice->voided_at, "invoice-voided:{$invoice->id}");
+            }
             app(InvoiceReceivableService::class)->void($invoice);
             if ($session && $session->status !== 'closed') {
                 $session->update(['status' => 'closed', 'closed_at' => now()]);
@@ -34,6 +42,10 @@ class InvoiceService
                 foreach ($ids as $tableId) {
                     RestaurantUpdated::dispatch('table_closed', $invoice->hotel_id, $invoice->outlet_id, $tableId, $session->id, null, null, $session->waiter_id, null, $payload);
                 }
+                $this->timeline->recordAfterCommit($session, 'session.closed', $user, [
+                    'invoice_number' => $invoice->invoice_number,
+                    'reason' => 'invoice_voided',
+                ], ['invoice_id' => $invoice->id], $session->closed_at, "session-closed:{$session->id}:{$invoice->id}");
                 $session->joinedTables()->detach();
             }
             ReportService::invalidateDashboard($invoice->hotel_id);
@@ -61,6 +73,10 @@ class InvoiceService
             }
             $released = $invoice->receivable()->whereIn('status', ['open', 'settled'])->exists() && $session->status === 'closed';
             $invoice->update(['status' => 'voided', 'voided_at' => now(), 'voided_by' => $user->id, 'void_reason' => $reason]);
+            $this->timeline->recordAfterCommit($session, 'invoice.reopened', $user, [
+                'invoice_number' => $invoice->invoice_number,
+                'reason' => $reason,
+            ], ['invoice_id' => $invoice->id], $invoice->voided_at, "invoice-reopened:{$invoice->id}");
             app(InvoiceReceivableService::class)->void($invoice);
             $session->update($released
                 ? ['correction_of_invoice_id' => $invoice->id]

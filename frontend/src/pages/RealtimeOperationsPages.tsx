@@ -1,8 +1,8 @@
-import { ArrowRightLeft, Ban, BellRing, Check, ChefHat, Combine, Minus, Package, Pencil, Pin, Plus, ReceiptText, Search, Send, TabletSmartphone, X } from 'lucide-react'
+import { ArrowRightLeft, Ban, BellRing, Check, ChefHat, Clock3, Combine, Minus, Package, Pencil, Pin, Plus, ReceiptText, Search, Send, TabletSmartphone, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { NavLink, useNavigate, useSearchParams } from 'react-router-dom'
 import { ConfirmDialog, Modal, PromptDialog, Toast } from '../components/ui/Feedback'
 import { useAuth } from '../features/auth/AuthContext'
 import { can, canCancelItem } from '../features/auth/permissions'
@@ -474,6 +474,7 @@ export function TablesPage() {
       </form>
     </Modal>
     <div className="page-heading"><div><p className="eyebrow">LIVE COUNTER BOARD</p><h1>Table status</h1><p>Live orders, kitchen progress and bill requests in one view.</p></div><div className="heading-actions">{can(session, 'sessions.open') && <button type="button" className="button button-secondary" disabled={startingParcel} onClick={() => void startParcel()}><Package size={16} />{startingParcel ? 'Opening…' : 'New parcel'}</button>}{manageTables && <button type="button" className="button button-primary" onClick={() => openTableForm()}><Plus size={16} />Add table</button>}<ConnectionState status={status} /></div></div>
+    <nav className="table-view-tabs" aria-label="Table views"><NavLink to="/app/tables" end><TabletSmartphone size={15} />Live tables</NavLink><NavLink to="/app/tables/history"><Clock3 size={15} />Recent activity</NavLink></nav>
     <div className="table-metrics"><Metric label="Total tables" count={metrics.total} tone="green" /><Metric label="Occupied" count={metrics.occupied} tone="blue" /><Metric label="Pending bill" count={metrics.pending} tone="amber" /><Metric label="Available" count={metrics.available} tone="red" /></div>
     <label className="catalog-search"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search table or current item" /></label>
     <div className="floor-grid live-floor-grid">

@@ -137,6 +137,11 @@ class DiningSession extends Model
         return $this->hasMany(CustomerComplaint::class);
     }
 
+    public function timelineEvents(): HasMany
+    {
+        return $this->hasMany(DiningSessionEvent::class);
+    }
+
     public function invoice(): HasOne
     {
         return $this->hasOne(Invoice::class)->ofMany(

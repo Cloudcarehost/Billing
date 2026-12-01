@@ -924,3 +924,67 @@ button, input, select, textarea { font: inherit; } button { cursor: pointer; } a
   .complaint-attribution > div { grid-template-columns: 1fr; }
   .complaint-attribution select { min-height: 42px; }
 }
+
+/* Recent table activity */
+.table-view-tabs { display: inline-flex; gap: 4px; margin: -10px 0 20px; padding: 4px; border: 1px solid var(--color-line); border-radius: 10px; background: white; }
+.table-view-tabs a { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 0 13px; border-radius: 7px; color: var(--color-text); font-size: 11px; font-weight: 800; }
+.table-view-tabs a:hover, .table-view-tabs a:focus-visible { color: var(--color-primary); background: var(--color-primary-soft); outline: none; }
+.table-view-tabs a.active { color: white; background: var(--color-primary); box-shadow: 0 4px 10px rgba(17,117,72,.16); }
+.table-history-card { overflow: hidden; }
+.table-history-toolbar { display: flex; align-items: center; gap: 10px; padding: 14px; border-bottom: 1px solid var(--color-line); }
+.table-history-toolbar select { min-width: 170px; min-height: 40px; padding: 0 10px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: white; color: var(--color-ink); font: inherit; }
+.table-history-search { display: flex; align-items: center; flex: 1; min-height: 40px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: white; overflow: hidden; }
+.table-history-search > svg { flex: 0 0 auto; margin-left: 11px; color: var(--color-muted); }
+.table-history-search input { flex: 1; min-width: 0; align-self: stretch; padding: 0 10px; border: 0; outline: 0; background: transparent; }
+.table-history-search button { align-self: stretch; padding: 0 15px; border: 0; border-left: 1px solid var(--color-line); color: var(--color-primary); background: #f8fbf9; font-size: 11px; font-weight: 800; }
+.table-history-error { margin: 12px 14px 0; }
+.table-history-loading { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 150px; color: var(--color-muted); font-size: 11px; }
+.table-history-list { display: grid; }
+.table-history-list > button { display: grid; grid-template-columns: 44px minmax(0,1fr) minmax(120px,auto) auto; align-items: center; gap: 12px; width: 100%; min-height: 76px; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--color-line); color: var(--color-ink); background: white; text-align: left; }
+.table-history-list > button:hover, .table-history-list > button:focus-visible { background: #f7fbf8; outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.table-history-icon { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 10px; color: var(--color-primary); background: var(--color-primary-soft); }
+.table-history-icon.parcel { color: #8a5900; background: var(--color-amber-soft); }
+.table-history-main strong, .table-history-bill strong { display: block; font-size: 12px; }
+.table-history-main small, .table-history-main em, .table-history-bill small { display: block; margin-top: 3px; color: var(--color-muted); font-size: 9px; font-style: normal; }
+.table-history-bill { text-align: right; }
+.complaint-status.blue { color: #1763aa; background: #eaf3ff; }
+.table-history-empty { min-height: 220px; }
+.table-history-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 14px; color: var(--color-muted); font-size: 10px; }
+.table-history-pager > div { display: flex; gap: 8px; }
+.app-modal:has(.table-timeline-detail) { width: min(760px, 100%); }
+.table-timeline-detail { display: grid; gap: 14px; }
+.table-timeline-summary { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px; }
+.table-timeline-summary > span { padding: 10px; border: 1px solid var(--color-line); border-radius: 8px; background: #f8fafb; }
+.table-timeline-summary small, .table-timeline-summary strong { display: block; }
+.table-timeline-summary small { color: var(--color-muted); font-size: 9px; }
+.table-timeline-summary strong { margin-top: 3px; font-size: 11px; }
+.timeline-privacy-note { padding: 10px 12px; border-radius: 7px; color: #785100; background: var(--color-amber-soft); font-size: 10px; }
+.table-timeline { display: grid; }
+.table-timeline article { position: relative; display: grid; grid-template-columns: 68px 32px minmax(0,1fr); gap: 9px; min-height: 58px; }
+.table-timeline article:not(:last-child)::after { content: ""; position: absolute; top: 31px; bottom: 1px; left: 83px; width: 1px; background: var(--color-line); }
+.table-timeline time { padding-top: 7px; color: var(--color-muted); font-size: 9px; text-align: right; }
+.table-timeline i { z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; color: #526075; background: #eef2f5; }
+.table-timeline article.blue i { color: #1763aa; background: #eaf3ff; }
+.table-timeline article.green i { color: #08703e; background: var(--color-primary-soft); }
+.table-timeline article.amber i { color: #996300; background: var(--color-amber-soft); }
+.table-timeline article.red i { color: #b42323; background: var(--color-red-soft); }
+.table-timeline article.purple i { color: #6843a5; background: #f0eafb; }
+.table-timeline article > span { padding: 5px 0 11px; }
+.table-timeline strong, .table-timeline small { display: block; }
+.table-timeline strong { font-size: 11px; }
+.table-timeline small { margin-top: 4px; color: var(--color-muted); font-size: 10px; line-height: 1.45; }
+
+@media (max-width: 760px) {
+  .table-view-tabs { display: grid; grid-template-columns: 1fr 1fr; width: 100%; margin-top: -8px; }
+  .table-view-tabs a { min-height: 44px; }
+  .table-history-toolbar { align-items: stretch; flex-direction: column; }
+  .table-history-toolbar select, .table-history-search { width: 100%; min-height: 44px; }
+  .table-history-list > button { grid-template-columns: 40px minmax(0,1fr) auto; min-height: 88px; }
+  .table-history-bill { grid-column: 2; text-align: left; }
+  .table-history-list .complaint-status { grid-column: 3; grid-row: 1 / span 2; }
+  .table-history-pager { align-items: stretch; flex-direction: column; }
+  .table-history-pager > div, .table-history-pager .button { flex: 1; min-height: 44px; }
+  .table-timeline-summary { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .table-timeline article { grid-template-columns: 54px 32px minmax(0,1fr); }
+  .table-timeline article:not(:last-child)::after { left: 69px; }
+}

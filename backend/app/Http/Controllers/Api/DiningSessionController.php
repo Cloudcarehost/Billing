@@ -72,7 +72,7 @@ class DiningSessionController extends ApiController
         $hotelWide = $role->is_owner || $role->permissions->contains('code', 'outlets.all');
         abort_unless($hotelWide || $waiter->accessibleOutlets()->where('outlets.id', $session->outlet_id)->exists(), 422, 'That waiter does not have access to this outlet.');
 
-        return $this->success($this->session($service->assignWaiter($session, $waiter)), 'Waiter assigned.');
+        return $this->success($this->session($service->assignWaiter($session, $waiter, $request->user())), 'Waiter assigned.');
     }
 
     public function show(Request $request, int $session): JsonResponse
@@ -100,7 +100,7 @@ class DiningSessionController extends ApiController
             'primary_table_id' => ['nullable', 'integer'],
         ]);
 
-        return $this->success($this->session($service->mergeTables($session, $data['table_ids'], $data['primary_table_id'] ?? null)), 'Tables merged.');
+        return $this->success($this->session($service->mergeTables($session, $data['table_ids'], $data['primary_table_id'] ?? null, $request->user())), 'Tables merged.');
     }
 
     public function unmergeTable(Request $request, int $session, DiningBillingService $service): JsonResponse
@@ -108,7 +108,7 @@ class DiningSessionController extends ApiController
         $session = $this->sessions($request)->findOrFail($session);
         $data = $request->validate(['table_id' => ['required', 'integer']]);
 
-        return $this->success($this->session($service->unmergeTable($session, (int) $data['table_id'])), 'Table removed from the group.');
+        return $this->success($this->session($service->unmergeTable($session, (int) $data['table_id'], $request->user())), 'Table removed from the group.');
     }
 
     public function shiftTable(Request $request, int $session, DiningBillingService $service, AuditService $audit): JsonResponse
@@ -137,7 +137,7 @@ class DiningSessionController extends ApiController
             'item_ids' => ['required', 'array', 'min:1', 'max:500'],
             'item_ids.*' => ['required', 'integer', 'distinct'],
         ]);
-        $result = $kitchen->trackItemsDone($session, $data['item_ids']);
+        $result = $kitchen->trackItemsDone($session, $data['item_ids'], $request->user());
 
         return $this->success([
             'session' => $this->session($result['session']),
@@ -150,7 +150,7 @@ class DiningSessionController extends ApiController
         $hotel = $request->attributes->get('currentHotel');
         $session = $this->sessions($request)->findOrFail($session);
 
-        return $this->success($this->session($service->requestBill($session)), 'Bill requested.');
+        return $this->success($this->session($service->requestBill($session, $request->user())), 'Bill requested.');
     }
 
     public function closeWithoutSale(Request $request, int $session, DiningBillingService $service, AuditService $audit): JsonResponse
@@ -184,7 +184,7 @@ class DiningSessionController extends ApiController
             ? (float) $data['discount_percent']
             : null;
         $amount = array_key_exists('discount_amount', $data) ? (float) $data['discount_amount'] : null;
-        $session = $service->applyDiscount($session, $amount, $percent);
+        $session = $service->applyDiscount($session, $amount, $percent, $request->user());
         $audit->record($session, 'billing.discount_applied', $request->user(), $hotel->id, $session->outlet_id, [
             'amount' => $session->discount_amount,
             'percent' => $session->discount_percent,

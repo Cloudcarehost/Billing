@@ -14,6 +14,8 @@ use Illuminate\Validation\ValidationException;
 
 class PaymentService
 {
+    public function __construct(private readonly DiningSessionTimelineService $timeline) {}
+
     public function refund(Invoice $invoice, Payment $payment, float $amount, string $reason, User $user): Invoice
     {
         return DB::transaction(function () use ($invoice, $payment, $amount, $reason, $user) {
@@ -30,7 +32,7 @@ class PaymentService
             if ($payment->type !== PaymentType::Payment->value || $refundAmountMinor <= 0 || $refundAmountMinor > $refundableMinor) {
                 throw ValidationException::withMessages(['payment' => ['This payment cannot be refunded for that amount.']]);
             }
-            $invoice->payments()->create([
+            $refund = $invoice->payments()->create([
                 'received_by' => $user->id,
                 'type' => PaymentType::Refund->value,
                 'method' => $payment->method,
@@ -39,6 +41,14 @@ class PaymentService
                 'notes' => $reason,
                 'paid_at' => now(),
             ]);
+            if ($invoice->diningSession) {
+                $this->timeline->recordAfterCommit($invoice->diningSession, 'payment.refunded', $user, [
+                    'invoice_number' => $invoice->invoice_number,
+                    'amount' => $refund->amount,
+                    'payment_method' => $refund->method,
+                    'reason' => $reason,
+                ], ['invoice_id' => $invoice->id], $refund->paid_at, "payment:{$refund->id}");
+            }
             $paidMinor = $invoice->payments()->get()->sum(fn (Payment $entry) => Money::toMinor($entry->amount));
             $totalMinor = Money::toMinor($invoice->total_amount);
             $balanceMinor = max(0, $totalMinor - $paidMinor);
