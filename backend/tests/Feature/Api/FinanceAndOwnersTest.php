@@ -142,6 +142,89 @@ class FinanceAndOwnersTest extends TestCase
         ])->assertUnprocessable();
     }
 
+    public function test_daily_register_keeps_after_midnight_payments_on_the_previous_business_date(): void
+    {
+        $this->travelTo('2026-12-01 12:00:00');
+        [$owner, $hotel] = $this->ownerContext();
+        $hotel->update([
+            'timezone' => 'Asia/Kolkata',
+            'business_day_starts_at' => '05:00:00',
+        ]);
+        $outlet = $hotel->outlets()->sole();
+
+        $novemberInvoice = Invoice::query()->create([
+            'hotel_id' => $hotel->id,
+            'outlet_id' => $outlet->id,
+            'invoice_number' => 'MAIN-CUTOFF-000001',
+            'status' => 'issued',
+            'payment_status' => 'paid',
+            'business_date' => '2026-11-30',
+            'subtotal' => 10085,
+            'total_amount' => 10085,
+            'paid_amount' => 10085,
+            'balance_amount' => 0,
+        ]);
+        Payment::query()->create([
+            'invoice_id' => $novemberInvoice->id,
+            'received_by' => $owner->id,
+            'type' => 'payment',
+            'method' => 'upi',
+            'amount' => 6025,
+            'paid_at' => '2026-11-30 23:00:00',
+        ]);
+        Payment::query()->create([
+            'invoice_id' => $novemberInvoice->id,
+            'received_by' => $owner->id,
+            'type' => 'payment',
+            'method' => 'cash',
+            'amount' => 4060,
+            'paid_at' => '2026-12-01 02:00:00',
+        ]);
+
+        $decemberInvoice = Invoice::query()->create([
+            'hotel_id' => $hotel->id,
+            'outlet_id' => $outlet->id,
+            'invoice_number' => 'MAIN-CUTOFF-000002',
+            'status' => 'issued',
+            'payment_status' => 'paid',
+            'business_date' => '2026-12-01',
+            'subtotal' => 200,
+            'total_amount' => 200,
+            'paid_amount' => 200,
+            'balance_amount' => 0,
+        ]);
+        Payment::query()->create([
+            'invoice_id' => $decemberInvoice->id,
+            'received_by' => $owner->id,
+            'type' => 'payment',
+            'method' => 'cash',
+            'amount' => 200,
+            'paid_at' => '2026-12-01 06:00:00',
+        ]);
+
+        $singleDay = $this->asUser($owner)
+            ->withHeader('X-Outlet-Id', (string) $outlet->id)
+            ->getJson('/api/v1/finance/daily-register?from=2026-11-30&to=2026-11-30')
+            ->assertOk();
+        $singleDay->assertJsonPath('data.summary.collections', '10085.00')
+            ->assertJsonPath('data.summary.collection_methods.online', '6025.00')
+            ->assertJsonPath('data.summary.collection_methods.cash', '4060.00')
+            ->assertJsonPath('data.rows.0.business_date', '2026-11-30')
+            ->assertJsonPath('data.rows.0.received.total', '10085.00');
+        $this->getJson('/api/v1/dashboard?from=2026-11-30&to=2026-11-30')
+            ->assertOk()
+            ->assertJsonPath('data.payment_totals.upi', '6025.00')
+            ->assertJsonPath('data.payment_totals.cash', '4060.00');
+
+        $expanded = $this->getJson('/api/v1/finance/daily-register?from=2026-11-30&to=2026-12-01')
+            ->assertOk();
+        $novemberRow = collect($expanded->json('data.rows'))->firstWhere('business_date', '2026-11-30');
+        $decemberRow = collect($expanded->json('data.rows'))->firstWhere('business_date', '2026-12-01');
+
+        $this->assertSame('10085.00', $novemberRow['received']['total']);
+        $this->assertSame('200.00', $decemberRow['received']['total']);
+    }
+
     public function test_a_second_owner_can_be_assigned_and_the_last_owner_cannot_be_removed(): void
     {
         [$owner, $hotel] = $this->ownerContext();

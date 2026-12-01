@@ -38,10 +38,7 @@ class ReportService
         return Cache::remember("reports:dashboard:{$hotel->id}:{$version}:{$outletId}:{$from}:{$to}", now()->addMinutes(3), function () use ($hotel, $from, $to, $outletId, $finance) {
             $invoices = Invoice::query()->where('invoices.hotel_id', $hotel->id)->whereBetween('invoices.business_date', [$from, $to.' 23:59:59'])->where('invoices.status', 'issued')->when($outletId, fn ($query) => $query->where('invoices.outlet_id', $outletId));
             $totals = (clone $invoices)->selectRaw('COUNT(*) as bills, COALESCE(SUM(total_amount), 0) as sales, COALESCE(SUM(tax_amount), 0) as tax, COALESCE(SUM(discount_amount), 0) as discount, SUM(CASE WHEN discount_amount > 0 THEN 1 ELSE 0 END) as discounted_bills, COALESCE(SUM((subtotal - discount_amount) - (SELECT COALESCE(SUM(invoice_items.unit_cost * invoice_items.quantity), 0) FROM invoice_items WHERE invoice_items.invoice_id = invoices.id)), 0) as gross_profit')->first();
-            $timezone = $hotel->timezone ?: config('app.timezone');
-            $cutoff = substr((string) ($hotel->business_day_starts_at ?: '05:00:00'), 0, 8);
-            $paymentStart = CarbonImmutable::parse($from.' '.$cutoff, $timezone)->utc();
-            $paymentEnd = CarbonImmutable::parse($to.' '.$cutoff, $timezone)->addDay()->utc();
+            [$paymentStart, $paymentEnd] = HotelDate::databaseRangeForBusinessDates($hotel, $from, $to);
             $paymentTotals = Payment::query()
                 ->join('invoices', 'invoices.id', '=', 'payments.invoice_id')
                 ->where('invoices.hotel_id', $hotel->id)

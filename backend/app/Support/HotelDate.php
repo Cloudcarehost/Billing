@@ -36,6 +36,28 @@ class HotelDate
         return self::businessDay($hotel, $at)->format('Ym');
     }
 
+    /**
+     * Return the half-open database timestamp range for one or more business dates.
+     *
+     * Eloquent stores date-times in the application timezone, while a hotel's
+     * business-day cutoff is expressed in the hotel's timezone. Keeping that
+     * conversion explicit prevents after-midnight payments from disappearing
+     * when the selected report range ends on their previous business date.
+     *
+     * @return array{0: CarbonImmutable, 1: CarbonImmutable}
+     */
+    public static function databaseRangeForBusinessDates(Hotel $hotel, string $from, string $to): array
+    {
+        $hotelTimezone = $hotel->timezone ?: config('app.timezone');
+        $databaseTimezone = config('app.timezone');
+        $cutoff = substr((string) ($hotel->business_day_starts_at ?: '05:00:00'), 0, 8);
+
+        return [
+            CarbonImmutable::parse($from.' '.$cutoff, $hotelTimezone)->timezone($databaseTimezone),
+            CarbonImmutable::parse($to.' '.$cutoff, $hotelTimezone)->addDay()->timezone($databaseTimezone),
+        ];
+    }
+
     /** @return array{0: string, 1: string} */
     public static function rangeForPeriod(Hotel $hotel, string $period, ?CarbonInterface $at = null): array
     {

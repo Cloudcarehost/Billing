@@ -264,10 +264,7 @@ class DailyMoneyRegisterService
     /** @return Collection<int, Payment> */
     private function payments(Hotel $hotel, int $outletId, string $from, string $to)
     {
-        $timezone = $hotel->timezone ?: config('app.timezone');
-        $cutoff = substr((string) ($hotel->business_day_starts_at ?: '05:00:00'), 0, 8);
-        $start = CarbonImmutable::parse($from.' '.$cutoff, $timezone)->utc();
-        $end = CarbonImmutable::parse($to.' '.$cutoff, $timezone)->addDay()->utc();
+        [$start, $end] = HotelDate::databaseRangeForBusinessDates($hotel, $from, $to);
 
         return Payment::query()
             ->join('invoices', 'invoices.id', '=', 'payments.invoice_id')
