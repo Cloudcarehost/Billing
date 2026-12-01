@@ -527,6 +527,13 @@ button, input, select, textarea { font: inherit; } button { cursor: pointer; } a
 .daily-register-heading h2 { font-size: 14px; }
 .daily-register-heading small { display: block; margin-top: 2px; color: var(--color-muted); font-size: 10px; }
 .daily-register-heading .button { white-space: nowrap; }
+.daily-register-title { flex: 1 1 260px; }
+.daily-register-balances { display: flex; align-items: stretch; gap: 8px; margin-left: auto; }
+.daily-register-balances > span { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; column-gap: 7px; min-width: 138px; padding: 8px 11px; border: 1px solid var(--color-line); border-radius: 8px; background: #f8fafb; }
+.daily-register-balances svg { grid-row: 1 / 3; align-self: center; color: var(--color-blue); }
+.daily-register-balances > span:last-child svg { color: var(--color-primary); }
+.daily-register-balances small { margin: 0; font-size: 8px; }
+.daily-register-balances strong { color: var(--color-ink); font-size: 11px; white-space: nowrap; }
 .daily-register-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .daily-register-table { min-width: 1360px; border-collapse: separate; border-spacing: 0; }
 .daily-register-table th, .daily-register-table td { padding: 9px 8px; text-align: center; white-space: nowrap; }
@@ -600,6 +607,11 @@ button, input, select, textarea { font: inherit; } button { cursor: pointer; } a
 .money-transfer-history .data-card-heading > span { margin-left: auto; }
 .money-transfer-history .data-row > b { margin-left: auto; }
 .money-transfer-form select { min-height: 48px; }
+@media (max-width: 1100px) {
+  .daily-register-heading { flex-wrap: wrap; }
+  .daily-register-title { flex-basis: calc(100% - 32px); }
+  .daily-register-balances { margin-left: 32px; }
+}
 @media (max-width: 760px) {
   .money-page .heading-actions { width: 100%; }
   .money-page .heading-actions .button { flex: 1; min-height: 48px; font-size: 15px; }
@@ -616,6 +628,9 @@ button, input, select, textarea { font: inherit; } button { cursor: pointer; } a
   .money-entry-method { order: 2; }
   .owner-expense-grid { grid-template-columns: 1fr; }
   .daily-register-heading { align-items: flex-start; flex-wrap: wrap; }
+  .daily-register-title { flex-basis: calc(100% - 32px); }
+  .daily-register-balances { order: 2; width: 100%; margin-left: 0; }
+  .daily-register-balances > span { flex: 1; min-width: 0; }
   .daily-register-actions { width: 100%; margin-left: 0; }
   .daily-register-heading .button { flex: 1; width: auto; margin-left: 0; }
   .daily-register-desktop { display: none; }
