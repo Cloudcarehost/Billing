@@ -99,7 +99,7 @@ export function BillingPage() {
       setInvoice(null)
       return
     }
-    if (selectedBillingSessionId && event.session_id === selectedBillingSessionId && (event.type === 'order_sent' || event.type === 'item_cancelled' || event.type === 'bill_requested' || event.type === 'table_shifted')) {
+    if (selectedBillingSessionId && event.session_id === selectedBillingSessionId && (event.type === 'order_sent' || event.type === 'item_cancelled' || event.type === 'bill_requested' || event.type === 'table_shifted' || event.type === 'billing_totals_updated')) {
       void loadSelected(selectedBillingSessionId)
     }
     if (event.type === 'invoice_created' && event.session_id === selectedBillingSessionId && typeof event.data?.invoice_id === 'number') {
@@ -156,6 +156,17 @@ export function BillingPage() {
       const updated = unwrap(await api.post<ApiEnvelope<DiningSession>>(`/api/v1/dining-sessions/${selectedSession.id}/discount`, payload))
       setSelectedSession(updated)
       setNotice('Discount applied to the session.')
+    } catch (requestError) { setError(errorMessage(requestError)) } finally { setBusy(false) }
+  }
+  const setMinimumBillApplied = async (applied: boolean) => {
+    if (!selectedSession || billingBusy || !can(session, 'billing.discount')) return
+    setBusy(true)
+    setError('')
+    try {
+      const updated = unwrap(await api.patch<ApiEnvelope<DiningSession>>(`/api/v1/dining-sessions/${selectedSession.id}/minimum-bill`, { applied }))
+      setSelectedSession(updated)
+      await loadTables()
+      setNotice(applied ? 'Minimum table bill applied.' : 'Minimum table bill waived for this table.')
     } catch (requestError) { setError(errorMessage(requestError)) } finally { setBusy(false) }
   }
   const createInvoice = async () => {
@@ -282,6 +293,11 @@ export function BillingPage() {
     setDiscountPercent(((amount / billBase) * 100).toFixed(2))
   }
   const selectedTable = tables.find((table) => table.active_session?.id === selectedSession?.id)
+  const minimumBillGross = value(selectedSession?.minimum_bill_charge) + value(selectedSession?.minimum_bill_tax_amount)
+  const billBeforeMinimum = Math.max(0, value(selectedSession?.total_amount) - minimumBillGross)
+  const minimumBillTarget = value(selectedSession?.minimum_bill_amount_snapshot)
+  const minimumBillGap = Math.max(0, minimumBillTarget - billBeforeMinimum)
+  const minimumBillEligible = Boolean(selectedSession?.minimum_bill_enabled_snapshot && !isParcelTable(selectedTable ?? (selectedSession?.dining_table as DiningTable | undefined)))
   const billingTables = tables.filter((table) => table.active_session && isPrimaryMergedTable(table)).sort(compareTables)
   const billingTablesTotal = billingTables.reduce((total, table) => total + value(table.current_total), 0)
   const renderBillLine = (group: BillLineGroup<OrderItem>) => {
@@ -330,10 +346,15 @@ export function BillingPage() {
             {internalItems.map(renderBillLine)}
             <div className="bill-line-subtotal"><span>Other total</span><strong>{money(sectionTotal(internalItems), session?.hotel.currency_code)}</strong></div>
           </div>}
+          {minimumBillGross > 0 && <div className="bill-line-subtotal minimum-bill-line"><span>Minimum table charge{value(selectedSession.minimum_bill_tax_amount) > 0 ? ` (includes ${money(selectedSession.minimum_bill_tax_amount, session?.hotel.currency_code)} tax)` : ''}</span><strong>{money(minimumBillGross, session?.hotel.currency_code)}</strong></div>}
         </div>
         {billingCorrection && <p className="billing-correction-note">Billing-only correction. The original table remains available; adjust existing lines here and create the corrected bill.</p>}
         {can(session, 'orders.create') && openForItems && <button type="button" className="button button-secondary" disabled={billingBusy} onClick={() => navigate(`/app/orders?table=${selectedSession.dining_table_id}&from=billing&session=${selectedSession.id}`)}><Plus size={15} />Include items</button>}
         {can(session, 'billing.discount') && <div className="discount-row discount-linked-row"><label className="field"><span>Discount %</span><input type="number" min="0" max="100" step="0.01" value={discountPercent} onChange={(event) => changeDiscountPercent(event.target.value)} placeholder="0" /></label><label className="field"><span>Discount amount</span><input type="number" min="0" step="0.01" value={discount} onChange={(event) => changeDiscountAmount(event.target.value)} placeholder="0.00" /></label><button type="button" className="button button-secondary" disabled={billingBusy} onClick={() => void applyDiscount()}>Apply</button></div>}
+        {minimumBillEligible && <section className={`minimum-bill-control ${selectedSession.minimum_bill_applied ? 'is-applied' : 'is-waived'}`} aria-label="Minimum table bill">
+          <div className="minimum-bill-control-copy"><strong>Minimum table bill</strong><span>Target {money(minimumBillTarget, session?.hotel.currency_code)} · Bill before minimum {money(billBeforeMinimum, session?.hotel.currency_code)}</span><small>{minimumBillGap <= 0 ? 'Target already reached. No extra charge is added.' : selectedSession.minimum_bill_applied ? `${money(minimumBillGap, session?.hotel.currency_code)} added to reach the target.` : `${money(minimumBillGap, session?.hotel.currency_code)} would be added if applied.`}</small></div>
+          {can(session, 'billing.discount') ? <label className="minimum-bill-toggle"><input type="checkbox" checked={Boolean(selectedSession.minimum_bill_applied)} disabled={billingBusy} onChange={(event) => void setMinimumBillApplied(event.target.checked)} /><span>{selectedSession.minimum_bill_applied ? 'Applied' : 'Waived'}</span></label> : <span className="minimum-bill-status">{selectedSession.minimum_bill_applied ? 'Applied' : 'Waived'}</span>}
+        </section>}
         {can(session, 'billing.create') && <div className="discount-row guest-details">{owners.length > 0 && <label className="field"><span>Put on owner</span><select value={chargedToUserId} onChange={(event) => { const next = event.target.value; setChargedToUserId(next); const owner = owners.find((entry) => String(entry.id) === next); if (owner) setGuest((currentGuest) => ({ ...currentGuest, customer_name: owner.name })) }}><option value="">Regular guest bill</option>{owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</select></label>}<label className="field"><span>Guest / owner name</span><input value={guest.customer_name} onChange={(event) => setGuest((currentGuest) => ({ ...currentGuest, customer_name: event.target.value }))} placeholder="Not required to bill" /></label><label className="field"><span>Phone (optional)</span><input value={guest.customer_phone} onChange={(event) => setGuest((currentGuest) => ({ ...currentGuest, customer_phone: event.target.value }))} /></label><label className="field"><span>Email (optional)</span><input type="email" value={guest.customer_email} onChange={(event) => setGuest((currentGuest) => ({ ...currentGuest, customer_email: event.target.value }))} /></label><label className="field"><span>GSTIN (optional)</span><input value={guest.customer_gstin} onChange={(event) => setGuest((currentGuest) => ({ ...currentGuest, customer_gstin: event.target.value }))} /></label></div>}
         <div className="invoice-total"><span>Total</span><strong>{money(selectedSession.total_amount, session?.hotel.currency_code)}</strong>{value(selectedSession.discount_amount) > 0 ? <span>Discount {money(selectedSession.discount_amount, session?.hotel.currency_code)}</span> : null}</div>
         {selectedSession.status === 'occupied' && can(session, 'billing.request') && <button type="button" className="button button-secondary button-full" disabled={billingBusy} onClick={() => void requestBill()}><ReceiptText size={16} />Request bill</button>}

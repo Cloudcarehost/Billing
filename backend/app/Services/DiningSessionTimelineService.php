@@ -144,6 +144,10 @@ class DiningSessionTimelineService
                             $this->recordNow($session, 'invoice.created', $invoice->created_by, $table + [
                                 'invoice_number' => $invoice->invoice_number,
                                 'total_amount' => $invoice->total_amount,
+                                'minimum_bill_applied' => $invoice->minimum_bill_applied,
+                                'minimum_bill_target' => $invoice->minimum_bill_target,
+                                'minimum_bill_charge' => $invoice->minimum_bill_charge,
+                                'minimum_bill_tax_amount' => $invoice->minimum_bill_tax_amount,
                             ], ['invoice_id' => $invoice->id], $invoice->billed_at, "invoice-created:{$invoice->id}");
                         }
                         foreach ($invoice->payments as $payment) {

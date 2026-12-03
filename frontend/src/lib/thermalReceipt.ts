@@ -91,6 +91,7 @@ export function thermalReceiptHtml(input: ThermalReceiptInput) {
   const place = outlet?.name && outlet.name !== hotel.name ? outlet.name : city
   const printedLinesTotal = printable.reduce((sum, item) => sum + Number(item.line_total), 0)
   const otherTotal = internal.reduce((sum, item) => sum + Number(item.line_total), 0)
+  const minimumBillTotal = Number(invoice.minimum_bill_charge ?? 0) + Number(invoice.minimum_bill_tax_amount ?? 0)
   const invoiceDiscount = Number(invoice.discount_amount ?? 0)
   const grand = Number(invoice.total_amount)
   const itemRows = lines.map((line) => `<div class="line"><span>${escapeHtml(line.name)}</span><span>${qtyLabel(line.qty)}</span><span>${moneyPlain(line.price)}</span><span>${moneyPlain(line.amount)}</span></div>`).join('')
@@ -154,6 +155,7 @@ html, body {
   <hr class="rule" />
   <div class="totals"><span>Total Qty: ${qtyLabel(totalQty)}</span><span>Items total ${moneyPlain(printedLinesTotal)}</span></div>
   ${otherTotal > 0 ? `<div class="totals"><span></span><span>Other total ${moneyPlain(otherTotal)}</span></div>` : ''}
+  ${minimumBillTotal > 0 ? `<div class="totals"><span></span><span>Minimum table charge ${moneyPlain(minimumBillTotal)}</span></div>` : ''}
   ${invoiceDiscount > 0 ? `<div class="totals"><span></span><span>Discount ${moneyPlain(invoiceDiscount)}</span></div>` : ''}
   <p class="grand">Grand Total ₹ ${moneyPlain(grand)}</p>
   <p class="thanks">Thank You!!! Visit Again.</p>

@@ -30,7 +30,7 @@ export function AccountSecurityPage() {
 }
 
 export function OutletsPage() {
-  const { refresh } = useAuth()
+  const { refresh, session } = useAuth()
   const [outlets, setOutlets] = useState<Outlet[]>([])
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -38,6 +38,7 @@ export function OutletsPage() {
   const [editing, setEditing] = useState<Outlet | null>(null)
   const [pendingSwitch, setPendingSwitch] = useState<FormData | null>(null)
   const [deleting, setDeleting] = useState<Outlet | null>(null)
+  const [minimumBillEnabled, setMinimumBillEnabled] = useState(false)
   const load = () => api.get<ApiEnvelope<Outlet[]>>('/api/v1/outlets').then((response) => setOutlets(response.data.data)).catch((err) => setError(errorMessage(err)))
   useEffect(() => { const task = window.setTimeout(() => { void load() }, 0); return () => window.clearTimeout(task) }, [])
   function closeForm() { setAdding(false); setEditing(null); setPendingSwitch(null) }
@@ -49,6 +50,9 @@ export function OutletsPage() {
       address: String(values.get('address') || '') || null,
       is_active: values.has('is_active'),
       order_flow: String(values.get('order_flow') || 'kitchen'),
+      minimum_bill_enabled: values.has('minimum_bill_enabled'),
+      minimum_bill_amount: String(values.get('minimum_bill_amount') ?? editing?.minimum_bill_amount ?? '0'),
+      minimum_bill_tax_rate: String(values.get('minimum_bill_tax_rate') ?? editing?.minimum_bill_tax_rate ?? '0'),
     }
     setError('')
     try {
@@ -92,7 +96,7 @@ export function OutletsPage() {
   const formOpen = adding || editing !== null
   const onlyOutlet = outlets.length <= 1
   return <>
-    <Header eyebrow="SETTINGS" title="Outlets" text="Set up each place that serves or bills guests." action={<button className="button button-primary" type="button" onClick={() => { setEditing(null); setAdding(true); setMessage('') }}><CirclePlus size={17} />Add outlet</button>} />
+    <Header eyebrow="SETTINGS" title="Outlets" text="Set up each place that serves or bills guests." action={<button className="button button-primary" type="button" onClick={() => { setEditing(null); setMinimumBillEnabled(false); setAdding(true); setMessage('') }}><CirclePlus size={17} />Add outlet</button>} />
     <Modal open={formOpen} title={editing ? `Edit ${editing.name}` : 'Add outlet'} description={editing ? 'Update how this outlet appears on tickets and invoices.' : 'Create another restaurant, bar or counter that bills separately.'} onClose={closeForm}>
       <form key={editing?.id ?? 'new'} className="compact-form" onSubmit={submit}>
         <div className="form-grid">
@@ -101,6 +105,10 @@ export function OutletsPage() {
           <Input label="Invoice prefix" name="invoice_prefix" required defaultValue={editing?.invoice_prefix ?? 'INV'} />
           <Input label="Address" name="address" defaultValue={editing?.address ?? ''} />
           <label className="field"><span>Order flow</span><select name="order_flow" defaultValue={editing?.order_flow ?? 'kitchen'}><option value="kitchen">Kitchen (current steps)</option><option value="direct_bill">Direct to bill (skip kitchen)</option></select></label>
+          <label className="check-row field-wide"><input type="checkbox" name="minimum_bill_enabled" value="1" checked={minimumBillEnabled} onChange={(event) => setMinimumBillEnabled(event.target.checked)} />Apply a minimum bill to newly opened dine-in tables</label>
+          <Input label="Minimum bill amount" name="minimum_bill_amount" type="number" min="0.01" max="9999999999.99" step="0.01" required={minimumBillEnabled} disabled={!minimumBillEnabled} defaultValue={editing?.minimum_bill_amount ?? '300.00'} />
+          <Input label="Minimum charge tax rate (%)" name="minimum_bill_tax_rate" type="number" min="0" max="100" step="0.0001" disabled={!minimumBillEnabled} defaultValue={editing?.minimum_bill_tax_rate ?? '0.0000'} />
+          <p className="field-wide minimum-bill-help">Captured when a dine-in table opens. Parcels are always excluded, and changing this setting will not rewrite an already open table.</p>
           <label className="check-row field-wide"><input type="checkbox" name="is_active" value="1" defaultChecked={editing?.is_active ?? true} />Active outlet</label>
         </div>
         <div className="form-action-row">
@@ -114,7 +122,7 @@ export function OutletsPage() {
     <Notice error={error} success={message} />
     <section className="data-card">
       <div className="data-card-heading"><Store size={19} /><h2>Your outlets</h2><span>{outlets.length} total</span></div>
-      <div className="data-list">{outlets.map((outlet) => <div className="data-row" key={outlet.id}><span className="row-icon"><Store size={18} /></span><div><strong>{outlet.name}</strong><small>{outlet.code} · Invoice prefix {outlet.invoice_prefix} · {outlet.order_flow === 'direct_bill' ? 'Direct to bill' : 'Kitchen flow'}</small></div><span className={`status-badge ${outlet.is_active ? 'status-green' : 'status-red'}`}>{outlet.is_active ? 'Active' : 'Inactive'}</span><span className="row-actions"><button className="row-action" type="button" title={`Edit ${outlet.name}`} onClick={() => { setAdding(false); setEditing(outlet); setMessage(''); setError('') }}><Pencil size={16} /></button><button className="row-action danger" type="button" disabled={onlyOutlet} title={onlyOutlet ? 'Keep at least one outlet' : `Delete ${outlet.name}`} onClick={() => { setDeleting(outlet); setError(''); setMessage('') }}><Trash2 size={16} /></button></span></div>)}{!outlets.length && <Empty text="No outlets found." />}</div>
+      <div className="data-list">{outlets.map((outlet) => <div className="data-row" key={outlet.id}><span className="row-icon"><Store size={18} /></span><div><strong>{outlet.name}</strong><small>{outlet.code} · Invoice prefix {outlet.invoice_prefix} · {outlet.order_flow === 'direct_bill' ? 'Direct to bill' : 'Kitchen flow'} · {outlet.minimum_bill_enabled ? `Minimum bill ${new Intl.NumberFormat('en-IN', { style: 'currency', currency: session?.hotel.currency_code || 'INR' }).format(Number(outlet.minimum_bill_amount ?? 0))}` : 'No minimum bill'}</small></div><span className={`status-badge ${outlet.is_active ? 'status-green' : 'status-red'}`}>{outlet.is_active ? 'Active' : 'Inactive'}</span><span className="row-actions"><button className="row-action" type="button" title={`Edit ${outlet.name}`} onClick={() => { setAdding(false); setEditing(outlet); setMinimumBillEnabled(Boolean(outlet.minimum_bill_enabled)); setMessage(''); setError('') }}><Pencil size={16} /></button><button className="row-action danger" type="button" disabled={onlyOutlet} title={onlyOutlet ? 'Keep at least one outlet' : `Delete ${outlet.name}`} onClick={() => { setDeleting(outlet); setError(''); setMessage('') }}><Trash2 size={16} /></button></span></div>)}{!outlets.length && <Empty text="No outlets found." />}</div>
     </section>
   </>
 }

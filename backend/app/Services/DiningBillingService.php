@@ -39,7 +39,7 @@ class DiningBillingService
     public function openSession(DiningTable $table, User $user, array $data): DiningSession
     {
         return DB::transaction(function () use ($table, $user, $data) {
-            $table = DiningTable::query()->with('outlet:id,hotel_id,order_flow')->lockForUpdate()->findOrFail($table->id);
+            $table = DiningTable::query()->with('outlet:id,hotel_id,order_flow,minimum_bill_enabled,minimum_bill_amount,minimum_bill_tax_rate')->lockForUpdate()->findOrFail($table->id);
             if (! $table->is_active) {
                 $this->invalid('table', 'This dining table is inactive.');
             }
@@ -49,7 +49,25 @@ class DiningBillingService
             $initialStatus = $table->outlet->order_flow === OutletOrderFlow::DirectBill->value
                 ? 'pending_bill'
                 : 'occupied';
-            $session = DiningSession::query()->create(['hotel_id' => $table->outlet->hotel_id, 'outlet_id' => $table->outlet_id, 'dining_table_id' => $table->id, 'waiter_id' => $data['waiter_id'] ?? $user->id, 'customer_id' => $data['customer_id'] ?? null, 'guest_count' => $data['guest_count'] ?? 1, 'notes' => $data['notes'] ?? null, 'status' => $initialStatus, 'opened_at' => now()]);
+            $minimumBillEnabled = ! $table->isParcel()
+                && $table->outlet->minimum_bill_enabled
+                && Money::toMinor($table->outlet->minimum_bill_amount) > 0;
+            $session = DiningSession::query()->create([
+                'hotel_id' => $table->outlet->hotel_id,
+                'outlet_id' => $table->outlet_id,
+                'dining_table_id' => $table->id,
+                'waiter_id' => $data['waiter_id'] ?? $user->id,
+                'customer_id' => $data['customer_id'] ?? null,
+                'guest_count' => $data['guest_count'] ?? 1,
+                'notes' => $data['notes'] ?? null,
+                'status' => $initialStatus,
+                'minimum_bill_enabled_snapshot' => $minimumBillEnabled,
+                'minimum_bill_amount_snapshot' => $minimumBillEnabled ? $table->outlet->minimum_bill_amount : 0,
+                'minimum_bill_tax_rate_snapshot' => $minimumBillEnabled ? $table->outlet->minimum_bill_tax_rate : 0,
+                'minimum_bill_applied' => $minimumBillEnabled,
+                'opened_at' => now(),
+            ]);
+            $session->refreshTotals();
             $this->timeline->recordAfterCommit($session, 'session.opened', $user, [
                 'table_id' => $table->id,
                 'table_name' => $table->name,
@@ -523,6 +541,68 @@ class DiningBillingService
         });
     }
 
+    public function setMinimumBillApplied(DiningSession $session, bool $applied, User $actor, AuditService $audit): DiningSession
+    {
+        return DB::transaction(function () use ($session, $applied, $actor, $audit) {
+            $session = DiningSession::query()->with('diningTable')->lockForUpdate()->findOrFail($session->id);
+            if ((! in_array($session->status, ['occupied', 'pending_bill'], true) && ! $session->correction_of_invoice_id) || $session->invoice()->exists()) {
+                $this->invalid('session', 'The minimum bill can only be changed before an invoice is created.');
+            }
+            if (! $session->minimum_bill_enabled_snapshot || $session->diningTable?->isParcel()) {
+                $this->invalid('minimum_bill_applied', 'This session does not have a minimum table bill.');
+            }
+            if ((bool) $session->minimum_bill_applied === $applied) {
+                $session->refreshTotals();
+
+                return $session->fresh();
+            }
+
+            $previousApplied = (bool) $session->minimum_bill_applied;
+            $previousTotal = (string) $session->total_amount;
+            $session->update(['minimum_bill_applied' => $applied]);
+            $session->refreshTotals();
+            $session->refresh();
+            $audit->record(
+                $session,
+                $applied ? 'billing.minimum_bill_applied' : 'billing.minimum_bill_waived',
+                $actor,
+                $session->hotel_id,
+                $session->outlet_id,
+                [
+                    'target' => $session->minimum_bill_amount_snapshot,
+                    'charge' => $session->minimum_bill_charge,
+                    'tax' => $session->minimum_bill_tax_amount,
+                    'total' => $session->total_amount,
+                    'previous_applied' => $previousApplied,
+                    'previous_total' => $previousTotal,
+                ],
+            );
+            $this->timeline->recordAfterCommit(
+                $session,
+                $applied ? 'bill.minimum_applied' : 'bill.minimum_waived',
+                $actor,
+                [
+                    'minimum_bill_target' => $session->minimum_bill_amount_snapshot,
+                    'minimum_bill_charge' => $session->minimum_bill_charge,
+                    'minimum_bill_tax_amount' => $session->minimum_bill_tax_amount,
+                    'total_amount' => $session->total_amount,
+                    'previous_applied' => $previousApplied,
+                    'previous_total' => $previousTotal,
+                ],
+                dedupeKey: "minimum-bill:{$session->id}:".($applied ? 'applied' : 'waived').':'.now()->format('YmdHisv'),
+            );
+            RestaurantRealtime::dispatchToMembers('billing_totals_updated', $session, [
+                'minimum_bill_applied' => $session->minimum_bill_applied,
+                'minimum_bill_charge' => $session->minimum_bill_charge,
+                'minimum_bill_tax_amount' => $session->minimum_bill_tax_amount,
+                'total_amount' => $session->total_amount,
+            ]);
+            OpenBillSnapshotService::queue($session->hotel_id);
+
+            return $session->fresh();
+        });
+    }
+
     public function createInvoice(DiningSession $session, User $user, Hotel $hotel, array $guest = []): Invoice
     {
         return DB::transaction(function () use ($session, $user, $hotel, $guest) {
@@ -542,13 +622,14 @@ class DiningBillingService
             $period = HotelDate::period($hotel);
             $outlet = Outlet::query()->lockForUpdate()->findOrFail($session->outlet_id);
             $number = $this->sequences->nextNumber($outlet->id, $period);
-            [$cgst, $sgst] = Money::splitHalves($session->tax_amount);
+            $invoiceTax = Money::fromMinor(Money::toMinor($session->tax_amount) + Money::toMinor($session->minimum_bill_tax_amount));
+            [$cgst, $sgst] = Money::splitHalves($invoiceTax);
             $guest = $this->guestSnapshot($session, $guest);
             if (! empty($guest['customer_id']) && ! $session->customer_id) {
                 $session->update(['customer_id' => $guest['customer_id']]);
             }
             $chargedToId = $guest['charged_to_user_id'] ?? null;
-            $invoice = Invoice::query()->create(['hotel_id' => $session->hotel_id, 'outlet_id' => $session->outlet_id, 'customer_id' => $guest['customer_id'], 'dining_session_id' => $session->id, 'created_by' => $user->id, 'charged_to_user_id' => $chargedToId, 'replaces_invoice_id' => $session->correction_of_invoice_id, 'invoice_number' => sprintf('%s-%s-%06d', $outlet->invoice_prefix, $period, $number), 'status' => InvoiceStatus::Issued->value, 'payment_status' => PaymentStatus::Unpaid->value, 'business_date' => $businessDate, 'billed_at' => now(), 'customer_name' => $guest['customer_name'], 'customer_phone' => $guest['customer_phone'], 'customer_email' => $guest['customer_email'], 'customer_gstin' => $guest['customer_gstin'], 'subtotal' => $session->subtotal, 'discount_amount' => $session->discount_amount, 'tax_amount' => $session->tax_amount, 'cgst_amount' => $cgst, 'sgst_amount' => $sgst, 'service_charge_amount' => $session->service_charge_amount, 'total_amount' => $session->total_amount, 'balance_amount' => $session->total_amount]);
+            $invoice = Invoice::query()->create(['hotel_id' => $session->hotel_id, 'outlet_id' => $session->outlet_id, 'customer_id' => $guest['customer_id'], 'dining_session_id' => $session->id, 'created_by' => $user->id, 'charged_to_user_id' => $chargedToId, 'replaces_invoice_id' => $session->correction_of_invoice_id, 'invoice_number' => sprintf('%s-%s-%06d', $outlet->invoice_prefix, $period, $number), 'status' => InvoiceStatus::Issued->value, 'payment_status' => PaymentStatus::Unpaid->value, 'business_date' => $businessDate, 'billed_at' => now(), 'customer_name' => $guest['customer_name'], 'customer_phone' => $guest['customer_phone'], 'customer_email' => $guest['customer_email'], 'customer_gstin' => $guest['customer_gstin'], 'subtotal' => $session->subtotal, 'discount_amount' => $session->discount_amount, 'tax_amount' => $invoiceTax, 'cgst_amount' => $cgst, 'sgst_amount' => $sgst, 'service_charge_amount' => $session->service_charge_amount, 'minimum_bill_target' => $session->minimum_bill_amount_snapshot, 'minimum_bill_tax_rate' => $session->minimum_bill_tax_rate_snapshot, 'minimum_bill_applied' => $session->minimum_bill_applied, 'minimum_bill_charge' => $session->minimum_bill_charge, 'minimum_bill_tax_amount' => $session->minimum_bill_tax_amount, 'total_amount' => $session->total_amount, 'balance_amount' => $session->total_amount]);
             foreach ($session->orders->flatMap->items->where('status', '!=', 'cancelled') as $item) {
                 [$itemCgst, $itemSgst] = Money::splitHalves($item->tax_amount);
                 $invoice->items()->create([
@@ -580,6 +661,10 @@ class DiningBillingService
                 'invoice_number' => $invoice->invoice_number,
                 'total_amount' => $invoice->total_amount,
                 'business_date' => $invoice->business_date?->toDateString(),
+                'minimum_bill_applied' => $invoice->minimum_bill_applied,
+                'minimum_bill_target' => $invoice->minimum_bill_target,
+                'minimum_bill_charge' => $invoice->minimum_bill_charge,
+                'minimum_bill_tax_amount' => $invoice->minimum_bill_tax_amount,
             ], ['invoice_id' => $invoice->id], $invoice->billed_at, "invoice-created:{$invoice->id}");
             ReportService::invalidateDashboard($invoice->hotel_id);
             if (! $billingCorrection) {

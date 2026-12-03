@@ -36,7 +36,7 @@ export function InventoryPage() {
 
 type DashboardData = {
   period: { from: string; to: string }
-  sales: { amount: string; bills: number; average_bill: string; tax_collected: string; gross_profit_estimate: string }
+  sales: { amount: string; bills: number; average_bill: string; tax_collected: string; gross_profit_estimate: string; minimum_bill_charges?: string; minimum_bill_count?: number }
   daily_averages: { days: number; earnings: string; expenses: string }
   discounts?: { amount: string; bills: number }
   payment_totals: Record<string, string>

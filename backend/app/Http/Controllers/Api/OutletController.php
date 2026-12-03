@@ -114,7 +114,7 @@ class OutletController extends ApiController
     /** @return array<string, mixed> */
     private function validated(Request $request, Hotel $hotel, ?Outlet $outlet = null): array
     {
-        return $request->validate([
+        $data = $request->validate([
             'name' => [$outlet === null ? 'required' : 'sometimes', 'string', 'max:255'],
             'code' => [
                 $outlet === null ? 'required' : 'sometimes', 'alpha_dash', 'max:30',
@@ -127,6 +127,23 @@ class OutletController extends ApiController
             'address' => ['nullable', 'string'],
             'is_active' => ['sometimes', 'boolean'],
             'order_flow' => ['sometimes', Rule::in(OutletOrderFlow::values())],
+            'minimum_bill_enabled' => ['sometimes', 'boolean'],
+            'minimum_bill_amount' => ['sometimes', 'numeric', 'min:0', 'max:9999999999.99', 'decimal:0,2'],
+            'minimum_bill_tax_rate' => ['sometimes', 'numeric', 'min:0', 'max:100', 'decimal:0,4'],
         ]);
+
+        $enabled = array_key_exists('minimum_bill_enabled', $data)
+            ? (bool) $data['minimum_bill_enabled']
+            : (bool) ($outlet?->minimum_bill_enabled ?? false);
+        $amount = array_key_exists('minimum_bill_amount', $data)
+            ? (float) $data['minimum_bill_amount']
+            : (float) ($outlet?->minimum_bill_amount ?? 0);
+        if ($enabled && $amount <= 0) {
+            throw ValidationException::withMessages([
+                'minimum_bill_amount' => ['Enter a minimum bill amount greater than zero when the feature is active.'],
+            ]);
+        }
+
+        return $data;
     }
 }

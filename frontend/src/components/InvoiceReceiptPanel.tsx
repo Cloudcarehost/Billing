@@ -52,6 +52,7 @@ export function InvoiceReceiptPanel({
   const customerItems = groupBillLines(items.filter(printsOnCustomerBill))
   const internalItems = groupBillLines(items.filter((item) => !printsOnCustomerBill(item)))
   const sectionTotal = (rows: typeof customerItems) => rows.reduce((sum, item) => sum + item.line_total, 0)
+  const minimumBillTotal = value(invoice.minimum_bill_charge) + value(invoice.minimum_bill_tax_amount)
 
   useEffect(() => {
     setGuest({
@@ -196,6 +197,7 @@ export function InvoiceReceiptPanel({
           {internalItems.map(renderBillLine)}
         </div>}
         {internalItems.length > 0 && <div className="bill-line-subtotal bill-other-total"><span>Other total</span><strong>{money(sectionTotal(internalItems), currency)}</strong></div>}
+        {minimumBillTotal > 0 && <div className="bill-line-subtotal minimum-bill-line"><span>Minimum table charge{value(invoice.minimum_bill_tax_amount) > 0 ? ` (includes ${money(invoice.minimum_bill_tax_amount, currency)} tax)` : ''}</span><strong>{money(minimumBillTotal, currency)}</strong></div>}
         {!customerItems.length && !internalItems.length && <p className="bill-empty-lines">No items on this bill yet.</p>}
       </div>
     </div>

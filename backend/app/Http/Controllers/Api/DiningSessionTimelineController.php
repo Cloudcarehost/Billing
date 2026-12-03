@@ -113,7 +113,7 @@ class DiningSessionTimelineController extends ApiController
             ->with(['outlet:id,name,code', 'diningTable:id,name,code,service_type', 'joinedTables:id,name,code', 'waiter:id,name'])
             ->findOrFail($session);
 
-        $hiddenTypes = ['bill.discount_applied'];
+        $hiddenTypes = ['bill.discount_applied', 'bill.minimum_applied', 'bill.minimum_waived'];
         $events = DiningSessionEvent::query()
             ->where('dining_session_id', $session->id)
             ->where('occurred_at', '>=', $from)
@@ -177,7 +177,7 @@ class DiningSessionTimelineController extends ApiController
     /** @param array<string, mixed> $data */
     private function operationalData(array $data): array
     {
-        foreach (['amount', 'total_amount', 'balance_amount', 'discount_amount', 'discount_percent', 'invoice_number', 'payment_method', 'reference_number', 'business_date'] as $key) {
+        foreach (['amount', 'total_amount', 'balance_amount', 'discount_amount', 'discount_percent', 'invoice_number', 'payment_method', 'reference_number', 'business_date', 'minimum_bill_target', 'minimum_bill_charge', 'minimum_bill_tax_amount', 'previous_total'] as $key) {
             unset($data[$key]);
         }
 

@@ -193,6 +193,15 @@ class DiningSessionController extends ApiController
         return $this->success($this->session($session), 'Discount applied.');
     }
 
+    public function minimumBill(Request $request, int $session, DiningBillingService $service, AuditService $audit): JsonResponse
+    {
+        $session = $this->sessions($request)->findOrFail($session);
+        $data = $request->validate(['applied' => ['required', 'boolean']]);
+        $session = $service->setMinimumBillApplied($session, (bool) $data['applied'], $request->user(), $audit);
+
+        return $this->success($this->session($session), $session->minimum_bill_applied ? 'Minimum bill applied.' : 'Minimum bill waived.');
+    }
+
     private function session(DiningSession $session): DiningSession
     {
         $session->load('diningTable:id,outlet_id,name,code,capacity,service_type', 'waiter:id,name', 'customer:id,name,phone', 'orders.items.product.category:id,name,print_on_bill', 'invoice.chargedTo:id,name', 'joinedTables:id,name,code,capacity');

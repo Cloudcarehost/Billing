@@ -17,6 +17,8 @@ class Invoice extends Model
         'invoice_number', 'status', 'payment_status', 'business_date',
         'billed_at', 'voided_at', 'customer_name', 'customer_phone', 'customer_email', 'customer_gstin',
         'subtotal', 'discount_amount', 'tax_amount', 'service_charge_amount',
+        'minimum_bill_target', 'minimum_bill_tax_rate', 'minimum_bill_applied',
+        'minimum_bill_charge', 'minimum_bill_tax_amount',
         'rounding_amount', 'total_amount', 'paid_amount', 'balance_amount', 'cgst_amount', 'sgst_amount', 'igst_amount', 'place_of_supply',
         'notes', 'void_reason', 'reprint_count', 'last_reprinted_at',
     ];
@@ -27,6 +29,9 @@ class Invoice extends Model
             'business_date' => 'date', 'billed_at' => 'datetime', 'voided_at' => 'datetime', 'last_reprinted_at' => 'datetime',
             'subtotal' => 'decimal:2', 'discount_amount' => 'decimal:2',
             'tax_amount' => 'decimal:2', 'service_charge_amount' => 'decimal:2',
+            'minimum_bill_target' => 'decimal:2', 'minimum_bill_tax_rate' => 'decimal:4',
+            'minimum_bill_applied' => 'boolean', 'minimum_bill_charge' => 'decimal:2',
+            'minimum_bill_tax_amount' => 'decimal:2',
             'rounding_amount' => 'decimal:2', 'total_amount' => 'decimal:2',
             'paid_amount' => 'decimal:2', 'balance_amount' => 'decimal:2', 'cgst_amount' => 'decimal:2', 'sgst_amount' => 'decimal:2', 'igst_amount' => 'decimal:2',
         ];

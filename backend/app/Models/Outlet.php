@@ -13,13 +13,24 @@ class Outlet extends Model
 
     protected $attributes = [
         'order_flow' => 'kitchen',
+        'minimum_bill_enabled' => false,
+        'minimum_bill_amount' => 0,
+        'minimum_bill_tax_rate' => 0,
     ];
 
-    protected $fillable = ['hotel_id', 'name', 'code', 'invoice_prefix', 'address', 'is_active', 'order_flow'];
+    protected $fillable = [
+        'hotel_id', 'name', 'code', 'invoice_prefix', 'address', 'is_active', 'order_flow',
+        'minimum_bill_enabled', 'minimum_bill_amount', 'minimum_bill_tax_rate',
+    ];
 
     protected function casts(): array
     {
-        return ['is_active' => 'boolean'];
+        return [
+            'is_active' => 'boolean',
+            'minimum_bill_enabled' => 'boolean',
+            'minimum_bill_amount' => 'decimal:2',
+            'minimum_bill_tax_rate' => 'decimal:4',
+        ];
     }
 
     public function hotel(): BelongsTo
