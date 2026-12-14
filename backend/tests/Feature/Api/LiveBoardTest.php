@@ -241,7 +241,10 @@ class LiveBoardTest extends TestCase
 
         // Repeat corrections: an earlier voided invoice must never hide pending work.
         for ($round = 0; $round < 2; $round++) {
-            $this->actingAs($owner, 'web')->postJson("/api/v1/dining-sessions/{$sessionId}/request-bill")->assertOk();
+            // Direct-bill sessions start pending_bill; reopened sessions are occupied.
+            if (DiningSession::query()->findOrFail($sessionId)->status === 'occupied') {
+                $this->actingAs($owner, 'web')->postJson("/api/v1/dining-sessions/{$sessionId}/request-bill")->assertOk();
+            }
             $invoiceId = $this->actingAs($owner, 'web')->postJson("/api/v1/dining-sessions/{$sessionId}/invoice")->assertCreated()->json('data.id');
             $this->actingAs($owner, 'web')->getJson($url)->assertOk()->assertJsonCount(0, $path);
             $this->actingAs($owner, 'web')->postJson("/api/v1/invoices/{$invoiceId}/reopen", ['reason' => 'Correct an unpaid bill'])->assertOk()->assertJsonPath('data.invoice', null);
