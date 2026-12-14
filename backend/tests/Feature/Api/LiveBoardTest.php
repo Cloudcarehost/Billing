@@ -211,6 +211,52 @@ class LiveBoardTest extends TestCase
         $this->assertSame('pending', OrderItem::query()->sole()->status);
     }
 
+    public function test_reopening_an_unpaid_bill_restores_unfinished_live_board_items(): void
+    {
+        $this->assertReopenedBillRestoresKitchenQueue(true);
+    }
+
+    public function test_reopening_an_unpaid_bill_restores_station_queue_items(): void
+    {
+        $this->assertReopenedBillRestoresKitchenQueue(false);
+    }
+
+    private function assertReopenedBillRestoresKitchenQueue(bool $directBill): void
+    {
+        [$owner, $hotel] = $this->ownerContext();
+        $outlet = $hotel->outlets()->sole();
+        if ($directBill) {
+            $outlet->update(['order_flow' => 'direct_bill']);
+        }
+        $station = KitchenStation::query()->create(['outlet_id' => $outlet->id, 'name' => 'Hot Kitchen', 'code' => 'HOT']);
+        $product = Product::query()->create(['hotel_id' => $hotel->id, 'kitchen_station_id' => $station->id, 'fulfillment_mode' => 'kitchen', 'name' => 'Curry', 'selling_price' => 100, 'track_inventory' => false]);
+        $table = DiningTable::query()->create(['outlet_id' => $outlet->id, 'name' => 'Table 1', 'code' => 'T1', 'capacity' => 4]);
+        $sessionId = $this->actingAs($owner, 'web')->postJson("/api/v1/tables/{$table->id}/sessions")->assertCreated()->json('data.id');
+        $this->actingAs($owner, 'web')->withHeader('Idempotency-Key', 'reopen-original')->postJson("/api/v1/dining-sessions/{$sessionId}/orders", ['items' => [['product_id' => $product->id, 'quantity' => 1]]])->assertCreated();
+        $item = OrderItem::query()->sole();
+        $before = $item->only(['status', 'quantity', 'unit_price', 'line_total', 'tracked_done_at']);
+        $url = $directBill ? "/api/v1/live-board?outlet_id={$outlet->id}" : "/api/v1/kitchen-stations/{$station->id}/queue";
+        $path = $directBill ? 'data.queue' : 'data.items';
+        $this->actingAs($owner, 'web')->getJson($url)->assertOk()->assertJsonCount(1, $path);
+
+        // Repeat corrections: an earlier voided invoice must never hide pending work.
+        for ($round = 0; $round < 2; $round++) {
+            $this->actingAs($owner, 'web')->postJson("/api/v1/dining-sessions/{$sessionId}/request-bill")->assertOk();
+            $invoiceId = $this->actingAs($owner, 'web')->postJson("/api/v1/dining-sessions/{$sessionId}/invoice")->assertCreated()->json('data.id');
+            $this->actingAs($owner, 'web')->getJson($url)->assertOk()->assertJsonCount(0, $path);
+            $this->actingAs($owner, 'web')->postJson("/api/v1/invoices/{$invoiceId}/reopen", ['reason' => 'Correct an unpaid bill'])->assertOk()->assertJsonPath('data.invoice', null);
+            $board = $this->actingAs($owner, 'web')->getJson($url)->assertOk()->assertJsonCount(1, $path);
+            $board->assertJsonPath($directBill ? 'data.queue.0.items.0.id' : 'data.items.0.id', $item->id);
+            $this->assertSame($before, $item->fresh()->only(array_keys($before)));
+        }
+
+        $this->actingAs($owner, 'web')->withHeader('Idempotency-Key', 'reopen-new-round')->postJson("/api/v1/dining-sessions/{$sessionId}/orders", ['items' => [['product_id' => $product->id, 'quantity' => 1]]])->assertCreated();
+        $this->actingAs($owner, 'web')->getJson($url)->assertOk()->assertJsonCount(2, $path);
+        $this->actingAs($owner, 'web')->postJson("/api/v1/dining-sessions/{$sessionId}/request-bill")->assertOk();
+        $this->actingAs($owner, 'web')->postJson("/api/v1/dining-sessions/{$sessionId}/invoice")->assertCreated();
+        $this->actingAs($owner, 'web')->getJson($url)->assertOk()->assertJsonCount(0, $path);
+    }
+
     /** @return array{User, Hotel} */
     private function ownerContext(): array
     {

@@ -77,7 +77,7 @@ export function KitchenPage() {
       void loadStations(); void loadQueue(); void loadLiveBoard(); return
     }
     if (directBill) {
-      if (event.type === 'connection_restored' || event.type === 'item_cancelled' || event.type === 'table_shifted') { void loadLiveBoard(); return }
+      if (event.type === 'connection_restored' || event.type === 'item_cancelled' || event.type === 'table_shifted' || event.type === 'invoice_reopened') { void loadLiveBoard(); return }
       if (event.type === 'invoice_created' && event.session_id) {
         setQueue((current) => current.filter((ticket) => ticket.session_id !== event.session_id))
         return
