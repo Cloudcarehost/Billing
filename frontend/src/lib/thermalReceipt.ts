@@ -155,7 +155,7 @@ html, body {
   <hr class="rule" />
   <div class="totals"><span>Total Qty: ${qtyLabel(totalQty)}</span><span>Items total ${moneyPlain(printedLinesTotal)}</span></div>
   ${otherTotal > 0 ? `<div class="totals"><span></span><span>Other total ${moneyPlain(otherTotal)}</span></div>` : ''}
-  ${minimumBillTotal > 0 ? `<div class="totals"><span></span><span>Minimum table charge ${moneyPlain(minimumBillTotal)}</span></div>` : ''}
+  ${minimumBillTotal > 0 ? `<div class="totals"><span></span><span>Minimum bill adjustment ${moneyPlain(minimumBillTotal)}</span></div>` : ''}
   ${invoiceDiscount > 0 ? `<div class="totals"><span></span><span>Discount ${moneyPlain(invoiceDiscount)}</span></div>` : ''}
   <p class="grand">Grand Total ₹ ${moneyPlain(grand)}</p>
   <p class="thanks">Thank You!!! Visit Again.</p>

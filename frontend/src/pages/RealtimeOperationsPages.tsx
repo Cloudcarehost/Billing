@@ -1,5 +1,5 @@
 import { ArrowRightLeft, Ban, BellRing, Check, ChefHat, Clock3, Combine, Minus, Package, Pencil, Pin, Plus, ReceiptText, Search, Send, TabletSmartphone, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { NavLink, useNavigate, useSearchParams } from 'react-router-dom'
@@ -12,6 +12,9 @@ import type { ApiEnvelope, DiningSession, DiningTable, OrderItem, Outlet, Popula
 import { acknowledgeWaiterCall, ConnectionState, compareTables, elapsedHm, isDirectBillOutlet, isParcelTable, mergedTableLabel, money, readable, readyToServeCount, sessionCanTakeOrders, TableAlertMarks, unwrap, useElapsedClock, useOperationalRefresh, value } from './opsShared'
 import { applyTableEvent, tableWithSession } from '../features/realtime/applyRestaurantEvent'
 import { useReadyNotifications } from '../features/notifications/ReadyNotificationContext'
+
+// Keep the guest-count prompt available for a later release.
+const ASK_GUEST_COUNT_ON_ASSIGN = false
 
 export function OrdersPage() {
   const { session, activeOutletId } = useAuth()
@@ -31,6 +34,7 @@ export function OrdersPage() {
   const [servingItemId, setServingItemId] = useState<number | null>(null)
   const [cancellingItemId, setCancellingItemId] = useState<number | null>(null)
   const [guestPromptOpen, setGuestPromptOpen] = useState(false)
+  const openingTable = useRef(false)
   const [cancelTarget, setCancelTarget] = useState<OrderItem | null>(null)
   const [cancelParcelOpen, setCancelParcelOpen] = useState(false)
   const [notice, setNotice] = useState('')
@@ -147,14 +151,16 @@ export function OrdersPage() {
   const readyItems = directBill ? 0 : (active?.orders?.flatMap((order) => order.items).filter((item) => item.status === 'ready').length ?? active?.kitchen_progress?.ready ?? 0)
 
   const openTable = () => {
-    if (!table || table.active_session || !table.is_active) return
-    setGuestPromptOpen(true)
+    if (!table || table.active_session || !table.is_active || !canOpenSession || busy || openingTable.current) return
+    if (ASK_GUEST_COUNT_ON_ASSIGN) setGuestPromptOpen(true)
+    else void confirmGuests('1')
   }
   const confirmGuests = async (value: string) => {
-    if (!table) return
+    if (!table || table.active_session || !table.is_active || !canOpenSession || busy || openingTable.current) return
+    openingTable.current = true
     const guestCount = Math.max(1, Math.floor(Number(value) || 1))
     setBusy(true); setError(''); setGuestPromptOpen(false)
-    try { const created = unwrap(await api.post<ApiEnvelope<DiningSession>>(`/api/v1/tables/${table.id}/sessions`, { guest_count: guestCount })); setTables((current) => current.map((entry) => entry.id === table.id ? tableWithSession(entry, created) : entry)); setNotice(`${table.name} is ready for the order.`) } catch (requestError) { setError(errorMessage(requestError)); await load() } finally { setBusy(false) }
+    try { const created = unwrap(await api.post<ApiEnvelope<DiningSession>>(`/api/v1/tables/${table.id}/sessions`, { guest_count: guestCount })); setTables((current) => current.map((entry) => entry.id === table.id ? tableWithSession(entry, created) : entry)); setNotice(`${table.name} is ready for the order.`) } catch (requestError) { setError(errorMessage(requestError)); await load() } finally { openingTable.current = false; setBusy(false) }
   }
   const changeCart = (product: Product, change: number) => setCart((current) => {
     const item = current[product.id]; const quantity = (item?.quantity ?? 0) + change
@@ -232,7 +238,7 @@ export function OrdersPage() {
     <div className="waiter-layout">
       <aside className="waiter-tables"><h2>Choose table</h2>{canOpenSession && <button type="button" className="waiter-table new-parcel-table" disabled={busy} onClick={() => void startParcel()}><strong>New parcel</strong><span>Takeaway for counter or waiter</span></button>}{tables.filter((entry) => !isParcelTable(entry) || entry.active_session || entry.id === selectedTableId).sort(compareTables).map((entry) => { const ready = readyToServeCount(entry, isDirectBillOutlet(session?.outlets, entry.outlet_id)); const called = Boolean(entry.waiter_called); return <button key={entry.id} type="button" className={`waiter-table ${entry.id === table?.id ? 'active' : ''} ${entry.display_status}${ready ? ' needs-serve' : ''}${called ? ' needs-waiter' : ''}`} onClick={() => chooseTable(entry.id)}><strong>{entry.name}<TableAlertMarks ready={ready} waiterCalled={called} /></strong><span>{entry.active_session ? `${isParcelTable(entry) ? 'Parcel' : `${entry.active_session.guest_count} guests`} · ${readable(entry.display_status)}${called ? ' · guest called' : ''}${ready ? ' · serve now' : ''}` : entry.is_active ? 'Available' : 'Unavailable'}</span><b>{money(entry.current_total, session?.hotel.currency_code)}</b></button> })}</aside>
       <main className="waiter-workspace">
-        {!table ? <div className="empty-state"><TabletSmartphone size={34} /><h2>Select a table</h2><p>Choose a table to start a new order or continue a current one.</p></div> : !active ? <div className="empty-state"><ChefHat size={34} /><h2>{table.name} is available</h2><p>Start a session with the guest count before adding items.</p>{canOpenSession && <button type="button" className="button button-primary" disabled={!table.is_active || busy} onClick={() => void openTable()}><Plus size={16} />Assign table</button>}</div> : <>
+        {!table ? <div className="empty-state"><TabletSmartphone size={34} /><h2>Select a table</h2><p>Choose a table to start a new order or continue a current one.</p></div> : !active ? <div className="empty-state"><ChefHat size={34} /><h2>{table.name} is available</h2><p>Assign this table to start adding items.</p>{canOpenSession && <button type="button" className="button button-primary" disabled={!table.is_active || busy} onClick={() => void openTable()}><Plus size={16} />Assign table</button>}</div> : <>
           <div className="waiter-session-bar"><div><span className={`table-state ${table.display_status}`}>{correctionSession ? 'Billing correction' : isParcelTable(table) ? 'Parcel' : readable(table.display_status)}</span><h2>{table.name} <small>{correctionSession ? 'Historical bill · table remains available' : isParcelTable(table) ? 'Takeaway' : `${active.guest_count} guests · ${active.waiter?.name ?? 'Current waiter'}`}</small></h2>{active.orders.length > 0 && <p className="additional-order-label">{!canAddItems ? 'Final bill created — extra items are locked' : correctionSession ? 'Add missing items without reopening the physical table' : directBill ? 'Additional items join this table bill' : 'Additional order — items below join this table as a new kitchen ticket'}</p>}</div>{readyItems > 0 && <span className="ready-alert"><BellRing size={15} />{readyItems} item{readyItems > 1 ? 's' : ''} ready</span>}<div className="waiter-session-actions">{!correctionSession && isParcelTable(table) && canOpenSession && <button type="button" className="button button-danger-soft waiter-request-bill-desktop" disabled={busy} onClick={() => setCancelParcelOpen(true)}><Ban size={15} />Cancel parcel</button>}{!correctionSession && can(session, 'billing.request') && <button type="button" className="button button-secondary waiter-request-bill-desktop" disabled={busy || active.status !== 'occupied'} onClick={() => void requestBill()}><ReceiptText size={15} />Request bill</button>}</div></div>
           <div className="waiter-search"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search menu, SKU or barcode" inputMode="search" />{search ? <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setSearch('')}><X size={16} /></button> : null}</div>
           {quickProducts.length > 0 && <div className="quick-order-strip" aria-label="Quick add"><span>Quick</span><div>{quickProducts.map((product) => { const item = cart[product.id]; return <button type="button" key={product.id} className={`quick-chip${item ? ' in-cart' : ''}${product.is_quick ? ' pinned' : ''}`} onClick={() => changeCart(product, 1)}><strong>{product.is_quick ? <Pin size={12} /> : null}{product.name}</strong>{item ? <b>{item.quantity}</b> : null}</button> })}</div></div>}
@@ -245,7 +251,7 @@ export function OrdersPage() {
       </main>
     </div>
     {active && table && <div className="waiter-sticky-actions">{cartItems.length > 0 && <div className="waiter-sticky-cart" aria-label="Current order">{cartItems.map(({ product, quantity }) => <div key={product.id}><strong>{product.name}{product.serving_size ? ` · ${product.serving_size}` : ''}</strong><span>{quantity} × {money(product.selling_price, session?.hotel.currency_code)}</span></div>)}</div>}<div className="waiter-sticky-meta"><strong>{table.name}</strong><span>{active.orders.length ? 'Additional order' : 'First order'} · {cartItems.reduce((sum, item) => sum + item.quantity, 0)} items · {money(cartTotal, session?.hotel.currency_code)}</span></div><div className="waiter-sticky-buttons">{isParcelTable(table) && canOpenSession && <button type="button" className="button button-danger-soft button-touch cancel-parcel-button" disabled={busy} onClick={() => setCancelParcelOpen(true)}><Ban size={16} />Cancel parcel</button>}{can(session, 'billing.request') && <button type="button" className="button button-secondary button-touch" disabled={busy || active.status !== 'occupied'} onClick={() => void requestBill()}><ReceiptText size={16} />Request bill</button>}<button type="button" className="button button-primary button-touch" disabled={busy || !canAddItems || !cartItems.length} onClick={() => void sendOrder()}><Send size={16} />{busy ? (directBill ? 'Adding…' : 'Sending…') : (directBill ? 'Add to bill' : 'Send order')}</button></div></div>}
-    <PromptDialog open={guestPromptOpen} title={`Open ${table?.name ?? 'table'}`} description="Guest count is required so the floor knows how many people are seated." label="Number of guests" type="number" defaultValue="1" min={1} step={1} confirmLabel="Start order" busy={busy} onClose={() => setGuestPromptOpen(false)} onConfirm={(value) => void confirmGuests(value)} />
+    <PromptDialog open={ASK_GUEST_COUNT_ON_ASSIGN && guestPromptOpen} title={`Open ${table?.name ?? 'table'}`} description="Guest count is required so the floor knows how many people are seated." label="Number of guests" type="number" defaultValue="1" min={1} step={1} confirmLabel="Start order" busy={busy} onClose={() => setGuestPromptOpen(false)} onConfirm={(value) => void confirmGuests(value)} />
     <PromptDialog open={Boolean(cancelTarget)} title={`Cancel ${cancelTarget?.quantity ?? 1} × ${cancelTarget?.item_name ?? 'item'}`} description="Only this portion is cancelled. Other quantities of the same dish stay on the table." label="Required reason" type="textarea" minLength={3} confirmLabel="Cancel this portion" busy={Boolean(cancellingItemId)} onClose={() => setCancelTarget(null)} onConfirm={(reason) => void confirmCancelPrep(reason)} />
     <ConfirmDialog open={cancelParcelOpen} title={`Cancel ${table?.name ?? 'this parcel'}?`} text="Any items on this takeaway will be dropped and the parcel slot becomes free. If a final bill already exists, void it first." confirmLabel="Cancel parcel" onClose={() => setCancelParcelOpen(false)} onConfirm={() => void cancelParcel()} />
     <Toast message={notice || error} tone={error ? 'error' : 'success'} onDismiss={() => { setNotice(''); setError('') }} />

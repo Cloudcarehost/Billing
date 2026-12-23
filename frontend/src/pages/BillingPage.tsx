@@ -346,7 +346,7 @@ export function BillingPage() {
             {internalItems.map(renderBillLine)}
             <div className="bill-line-subtotal"><span>Other total</span><strong>{money(sectionTotal(internalItems), session?.hotel.currency_code)}</strong></div>
           </div>}
-          {minimumBillGross > 0 && <div className="bill-line-subtotal minimum-bill-line"><span>Minimum table charge{value(selectedSession.minimum_bill_tax_amount) > 0 ? ` (includes ${money(selectedSession.minimum_bill_tax_amount, session?.hotel.currency_code)} tax)` : ''}</span><strong>{money(minimumBillGross, session?.hotel.currency_code)}</strong></div>}
+          {minimumBillGross > 0 && <div className="bill-line-subtotal minimum-bill-line"><span>Minimum bill adjustment{value(selectedSession.minimum_bill_tax_amount) > 0 ? ` (includes ${money(selectedSession.minimum_bill_tax_amount, session?.hotel.currency_code)} tax)` : ''}</span><strong>{money(minimumBillGross, session?.hotel.currency_code)}</strong></div>}
         </div>
         {billingCorrection && <p className="billing-correction-note">Billing-only correction. The original table remains available; adjust existing lines here and create the corrected bill.</p>}
         {can(session, 'orders.create') && openForItems && <button type="button" className="button button-secondary" disabled={billingBusy} onClick={() => navigate(`/app/orders?table=${selectedSession.dining_table_id}&from=billing&session=${selectedSession.id}`)}><Plus size={15} />Include items</button>}
