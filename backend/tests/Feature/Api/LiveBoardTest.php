@@ -260,6 +260,63 @@ class LiveBoardTest extends TestCase
         $this->actingAs($owner, 'web')->getJson($url)->assertOk()->assertJsonCount(0, $path);
     }
 
+    public function test_live_summary_totals_quantities_and_keeps_variants_separate(): void
+    {
+        [$owner, $hotel] = $this->ownerContext();
+        $outlet = $hotel->outlets()->sole();
+        $outlet->update(['order_flow' => 'direct_bill']);
+        $chapati = Product::query()->create(['hotel_id' => $hotel->id, 'fulfillment_mode' => 'kitchen', 'name' => 'Chapati', 'selling_price' => 10, 'serving_size' => 'Regular', 'track_inventory' => false]);
+        $large = Product::query()->create(['hotel_id' => $hotel->id, 'fulfillment_mode' => 'kitchen', 'name' => 'Chapati', 'selling_price' => 20, 'serving_size' => 'Large', 'track_inventory' => false]);
+        $bhakri = Product::query()->create(['hotel_id' => $hotel->id, 'fulfillment_mode' => 'kitchen', 'name' => 'Bhakri', 'selling_price' => 20, 'track_inventory' => false]);
+        $table = DiningTable::query()->create(['outlet_id' => $outlet->id, 'name' => 'Table 1', 'code' => 'T1', 'capacity' => 4]);
+        $sessionId = $this->actingAs($owner, 'web')->postJson("/api/v1/tables/{$table->id}/sessions")->assertCreated()->json('data.id');
+        foreach ([[$chapati, 4], [$chapati, 7], [$bhakri, 2], [$large, 1]] as $index => [$product, $quantity]) {
+            $this->actingAs($owner, 'web')->withHeader('Idempotency-Key', 'summary-'.$index)->postJson("/api/v1/dining-sessions/{$sessionId}/orders", ['items' => [['product_id' => $product->id, 'quantity' => $quantity]]])->assertCreated();
+        }
+        $url = "/api/v1/live-board?outlet_id={$outlet->id}";
+        $summary = collect($this->actingAs($owner, 'web')->getJson($url)->assertOk()->assertJsonCount(3, 'data.summary')->json('data.summary'))->keyBy('product_id');
+        $this->assertEquals(11, $summary[$chapati->id]['quantity']);
+        $this->assertEquals(2, $summary[$bhakri->id]['quantity']);
+        $this->assertEquals(1, $summary[$large->id]['quantity']);
+        $this->assertSame('Large', $summary[$large->id]['serving_size']);
+
+        $first = OrderItem::query()->where('product_id', $chapati->id)->orderBy('id')->firstOrFail();
+        $this->actingAs($owner, 'web')->postJson("/api/v1/order-items/{$first->id}/track-done")->assertOk();
+        $summary = collect($this->actingAs($owner, 'web')->getJson($url)->assertOk()->json('data.summary'))->keyBy('product_id');
+        $this->assertEquals(7, $summary[$chapati->id]['quantity']);
+        $remaining = OrderItem::query()->where('product_id', $chapati->id)->whereNull('tracked_done_at')->sole();
+        $this->actingAs($owner, 'web')->postJson("/api/v1/order-items/{$remaining->id}/cancel", ['reason' => 'Guest reduced the order', 'quantity' => 2])->assertOk();
+        $summary = collect($this->actingAs($owner, 'web')->getJson($url)->assertOk()->json('data.summary'))->keyBy('product_id');
+        $this->assertEquals(5, $summary[$chapati->id]['quantity']);
+        $bhakriItem = OrderItem::query()->where('product_id', $bhakri->id)->sole();
+        $this->actingAs($owner, 'web')->postJson("/api/v1/orders/{$bhakriItem->order_id}/track-done")->assertOk();
+        $summary = collect($this->actingAs($owner, 'web')->getJson($url)->assertOk()->json('data.summary'))->keyBy('product_id');
+        $this->assertFalse($summary->has($bhakri->id));
+        // Repeated refreshes must not accumulate counts.
+        $again = collect($this->actingAs($owner, 'web')->getJson($url)->assertOk()->json('data.summary'))->keyBy('product_id');
+        $this->assertEquals(5, $again[$chapati->id]['quantity']);
+    }
+
+    public function test_live_summary_includes_pending_tickets_beyond_the_display_limit(): void
+    {
+        [$owner, $hotel] = $this->ownerContext();
+        $outlet = $hotel->outlets()->sole();
+        $outlet->update(['order_flow' => 'direct_bill']);
+        $product = Product::query()->create(['hotel_id' => $hotel->id, 'fulfillment_mode' => 'kitchen', 'name' => 'Chapati', 'selling_price' => 10, 'track_inventory' => false]);
+        $table = DiningTable::query()->create(['outlet_id' => $outlet->id, 'name' => 'Table 1', 'code' => 'T1', 'capacity' => 4]);
+        $sessionId = $this->actingAs($owner, 'web')->postJson("/api/v1/tables/{$table->id}/sessions")->assertCreated()->json('data.id');
+        $this->actingAs($owner, 'web')->withHeader('Idempotency-Key', 'summary-limit')->postJson("/api/v1/dining-sessions/{$sessionId}/orders", ['items' => [['product_id' => $product->id, 'quantity' => 1]]])->assertCreated();
+        $template = OrderItem::query()->sole();
+        for ($round = 2; $round <= 101; $round++) {
+            $order = Order::query()->create(['dining_session_id' => $sessionId, 'created_by' => $owner->id, 'ticket_number' => "ORD-{$sessionId}-{$round}", 'round_number' => $round, 'sent_at' => now()]);
+            $copy = $template->replicate();
+            $copy->order_id = $order->id;
+            $copy->save();
+        }
+        $response = $this->actingAs($owner, 'web')->getJson("/api/v1/live-board?outlet_id={$outlet->id}")->assertOk()->assertJsonCount(100, 'data.queue')->assertJsonCount(1, 'data.summary');
+        $this->assertEquals(101, $response->json('data.summary.0.quantity'));
+    }
+
     /** @return array{User, Hotel} */
     private function ownerContext(): array
     {

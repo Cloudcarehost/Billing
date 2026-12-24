@@ -13,6 +13,7 @@ use App\Services\AuditService;
 use App\Services\DiningSessionTimelineService;
 use App\Services\InventoryService;
 use App\Services\KitchenService;
+use App\Services\KitchenQueueSummary;
 use App\Services\OrderService;
 use App\Support\RestaurantRealtime;
 use Illuminate\Http\JsonResponse;
@@ -28,8 +29,8 @@ class KitchenController extends ApiController
         $status = $request->validate(['status' => ['nullable', 'in:pending,preparing,ready']])['status'] ?? null;
         $limit = min(max($request->integer('per_status', 50), 1), 100);
         $base = OrderItem::query()
-            ->where('fulfillment_mode', 'kitchen')
-            ->where('kitchen_station_id', $station->id)
+            ->where('order_items.fulfillment_mode', 'kitchen')
+            ->where('order_items.kitchen_station_id', $station->id)
             ->whereHas('order.diningSession', fn ($query) => $query
                 ->whereIn('status', ['occupied', 'pending_bill'])
                 ->whereDoesntHave('invoices', fn ($invoices) => $invoices->where('status', 'issued')))
@@ -52,6 +53,7 @@ class KitchenController extends ApiController
         return $this->success([
             'station' => $station,
             'items' => $items,
+            'summary' => KitchenQueueSummary::items((clone $base)->whereIn('order_items.status', ['pending', 'preparing'])),
             'meta' => ['per_status' => $limit, 'ready_since' => now()->subDay()->toIso8601String()],
         ]);
     }
@@ -110,8 +112,9 @@ class KitchenController extends ApiController
             ->whereHas('diningSession', fn ($query) => $query->where('hotel_id', $hotel->id)->where('outlet_id', $outlet->id)->whereIn('status', ['occupied', 'pending_bill']))
             ->whereHas('items', fn ($query) => $query->where('service_route', FulfillmentMode::Kitchen->value)->where('status', '!=', 'cancelled'));
 
-        $queue = (clone $base)->whereDoesntHave('diningSession.invoices', fn ($invoices) => $invoices->where('status', 'issued'))->whereNull('tracked_done_at')
-            ->whereHas('items', fn ($query) => $query->where('service_route', FulfillmentMode::Kitchen->value)->where('status', '!=', 'cancelled')->whereNull('tracked_done_at'))
+        $pendingOrders = (clone $base)->whereDoesntHave('diningSession.invoices', fn ($invoices) => $invoices->where('status', 'issued'))->whereNull('tracked_done_at')
+            ->whereHas('items', fn ($query) => $query->where('service_route', FulfillmentMode::Kitchen->value)->where('status', '!=', 'cancelled')->whereNull('tracked_done_at'));
+        $queue = (clone $pendingOrders)
             ->with(['items' => fn ($query) => $query->where('service_route', FulfillmentMode::Kitchen->value)->where('status', '!=', 'cancelled')->whereNull('tracked_done_at'), 'diningSession.diningTable:id,name,code', 'diningSession.joinedTables:id,name', 'creator:id,name'])
             ->orderBy('sent_at')->orderBy('id')->limit(100)->get();
         $done = (clone $base)->whereNotNull('tracked_done_at')->where('tracked_done_at', '>=', $cutoff)
@@ -121,6 +124,11 @@ class KitchenController extends ApiController
         return $this->success([
             'queue' => $queue->map(fn (Order $order) => RestaurantRealtime::liveTicket($order))->values(),
             'done' => $done->map(fn (Order $order) => RestaurantRealtime::liveTicket($order))->values(),
+            'summary' => KitchenQueueSummary::items(OrderItem::query()
+                ->whereIn('order_items.order_id', (clone $pendingOrders)->select('orders.id'))
+                ->where('order_items.service_route', FulfillmentMode::Kitchen->value)
+                ->where('order_items.status', '!=', OrderItemStatus::Cancelled->value)
+                ->whereNull('order_items.tracked_done_at')),
         ]);
     }
 
